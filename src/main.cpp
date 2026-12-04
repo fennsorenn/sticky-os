@@ -16,6 +16,9 @@
 #include <HalTiltSensor.h>
 #include <I18n.h>
 #include <Logging.h>
+#ifdef SEED_ELF_SPIKE
+#include "seed/ElfSpike.h"
+#endif
 #include <SPI.h>
 #include <TrustedTime.h>
 #include <VectorFontSupport.h>
@@ -756,6 +759,10 @@ void setup() {
   LOG_INF("MAIN", "Hardware detect: %s", gpio.deviceIsX3() ? "X3" : "X4");
 #else
   LOG_INF("MAIN", "Device: %s", BoardConfig::ACTIVE.name);
+#endif
+
+#ifdef SEED_ELF_SPIKE
+  seedElfSpikeRun();
 #endif
 
   // SD Card Initialization
