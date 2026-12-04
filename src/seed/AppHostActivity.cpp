@@ -24,13 +24,29 @@ void AppHostActivity::onExit() {
   Activity::onExit();
 }
 
-// App callbacks run on the main loop; the lock keeps them from overlapping on_draw on the render task.
 void AppHostActivity::dispatch(const sticky_event_t& ev) {
   LOG_DBG("APPS", "event %lu (%ld,%ld) code %lu", (unsigned long)ev.type, (long)ev.x, (long)ev.y,
           (unsigned long)ev.code);
-  if (!app->app->on_event) return;
-  RenderLock lock;
-  app->app->on_event(&ev);
+  if (queueCount == kQueueSize) {
+    LOG_ERR("APPS", "input queue full, event dropped");
+    return;
+  }
+  queue[(queueHead + queueCount) % kQueueSize] = ev;
+  queueCount++;
+}
+
+// App callbacks run on the main loop; the lock keeps them from overlapping on_draw on the
+// render task. Only tried: while a refresh runs, events wait in the queue.
+void AppHostActivity::deliverQueued() {
+  if (queueCount == 0) return;
+  RenderLock lock(RenderLock::Mode::Try);
+  if (!lock.ownsLock()) return;
+  while (queueCount > 0) {
+    const sticky_event_t ev = queue[queueHead];
+    queueHead = (queueHead + 1) % kQueueSize;
+    queueCount--;
+    if (app->app->on_event) app->app->on_event(&ev);
+  }
 }
 
 void AppHostActivity::loop() {
@@ -68,6 +84,7 @@ void AppHostActivity::loop() {
       break;
   }
 
+  deliverQueued();
   if (seedapps::redrawPending()) requestUpdate();
 }
 
