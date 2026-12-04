@@ -19,6 +19,9 @@
 #ifdef SEED_ELF_SPIKE
 #include "seed/ElfSpike.h"
 #endif
+#ifdef SEED_BLE_SPIKE
+#include "seed/BleSpike.h"
+#endif
 #include <SPI.h>
 #include <TrustedTime.h>
 #include <VectorFontSupport.h>
@@ -764,6 +767,9 @@ void setup() {
 #ifdef SEED_ELF_SPIKE
   seedElfSpikeRun();
 #endif
+#ifdef SEED_BLE_SPIKE
+  seedBleSpikeStart();
+#endif
 
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter
@@ -1150,7 +1156,12 @@ void loop() {
                          halTiltSensor.hadActivity() || remoteActed;
   if (userInput) lastInputTime = millis();
   idleDisplayWhileAwake();
-  if (userInput || activityManager.preventAutoSleep()) {
+#ifdef SEED_BLE_SPIKE
+  const bool seedBleBusy = seedBleSpikeConnected();  // a connected phone keeps the device awake
+#else
+  constexpr bool seedBleBusy = false;
+#endif
+  if (userInput || activityManager.preventAutoSleep() || seedBleBusy) {
     lastActivityTime = millis();         // Reset inactivity timer
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
   }
