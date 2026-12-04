@@ -92,8 +92,83 @@ void apiDrawRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t lw, int32_t
 void apiDrawLine(int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t lw, int32_t black) {
   if (gDrawing) gRenderer->drawLine(x1, y1, x2, y2, lw < 1 ? 1 : lw, black != 0);
 }
+// ---- rotated text ----
+// The renderer applies its orientation per glyph pixel, so text rotated by r
+// quarter turns is drawn by switching to the orientation r turns further and
+// mapping the anchor point there through physical panel coordinates.
+
+// Clockwise quarter turns of each orientation relative to the panel.
+int quarterTurns(GfxRenderer::Orientation o) {
+  switch (o) {
+    case GfxRenderer::PortraitInverted:
+      return 1;
+    case GfxRenderer::LandscapeClockwise:
+      return 2;
+    case GfxRenderer::Portrait:
+      return 3;
+    default:
+      return 0;  // LandscapeCounterClockwise = native panel orientation
+  }
+}
+
+GfxRenderer::Orientation orientationForTurns(int turns) {
+  static constexpr GfxRenderer::Orientation kByTurns[4] = {
+      GfxRenderer::LandscapeCounterClockwise, GfxRenderer::PortraitInverted, GfxRenderer::LandscapeClockwise,
+      GfxRenderer::Portrait};
+  return kByTurns[turns & 3];
+}
+
+// Same mapping as GfxRenderer's rotateCoordinates, and its inverse.
+void toPanel(int turns, int x, int y, int pw, int ph, int* px, int* py) {
+  switch (turns & 3) {
+    case 1:
+      *px = pw - 1 - y, *py = x;
+      break;
+    case 2:
+      *px = pw - 1 - x, *py = ph - 1 - y;
+      break;
+    case 3:
+      *px = y, *py = ph - 1 - x;
+      break;
+    default:
+      *px = x, *py = y;
+  }
+}
+
+void fromPanel(int turns, int px, int py, int pw, int ph, int* x, int* y) {
+  switch (turns & 3) {
+    case 1:
+      *x = py, *y = pw - 1 - px;
+      break;
+    case 2:
+      *x = pw - 1 - px, *y = ph - 1 - py;
+      break;
+    case 3:
+      *x = ph - 1 - py, *y = px;
+      break;
+    default:
+      *x = px, *y = py;
+  }
+}
+
 void apiDrawText(int32_t font, int32_t x, int32_t y, const char* utf8, uint32_t flags) {
-  if (gDrawing && utf8) gRenderer->drawText(fontId(font), x, y, utf8, !(flags & STICKY_TEXT_WHITE), style(flags));
+  if (!gDrawing || !utf8) return;
+  const bool black = !(flags & STICKY_TEXT_WHITE);
+  const int rot = (flags & STICKY_TEXT_ROT_MASK) >> STICKY_TEXT_ROT_SHIFT;
+  if (rot == 0) {
+    gRenderer->drawText(fontId(font), x, y, utf8, black, style(flags));
+    return;
+  }
+  const GfxRenderer::Orientation base = gRenderer->getOrientation();
+  const int sw = gRenderer->getScreenWidth(), sh = gRenderer->getScreenHeight();
+  const int pw = sw > sh ? sw : sh, ph = sw > sh ? sh : sw;  // panel is landscape
+  const int baseTurns = quarterTurns(base), turns = baseTurns + rot;
+  int px, py, rx, ry;
+  toPanel(baseTurns, x, y, pw, ph, &px, &py);
+  fromPanel(turns, px, py, pw, ph, &rx, &ry);
+  gRenderer->setOrientation(orientationForTurns(turns));
+  gRenderer->drawText(fontId(font), rx, ry, utf8, black, style(flags));
+  gRenderer->setOrientation(base);
 }
 int32_t apiTextWidth(int32_t font, const char* utf8, uint32_t flags) {
   return utf8 ? gRenderer->getTextWidth(fontId(font), utf8, style(flags)) : 0;
