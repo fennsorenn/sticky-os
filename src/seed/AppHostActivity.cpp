@@ -16,12 +16,11 @@ void AppHostActivity::onEnter() {
   requestUpdate();
 }
 
+// ActivityManager calls onExit with the render lock already held (exitActivity); taking it
+// again here would deadlock the main loop (the mutex is not recursive).
 void AppHostActivity::onExit() {
-  {
-    RenderLock lock;
-    if (app->app->on_pause) app->app->on_pause();
-    seedapps::setCurrent(nullptr);
-  }
+  if (app->app->on_pause) app->app->on_pause();
+  seedapps::setCurrent(nullptr);
   Activity::onExit();
 }
 
