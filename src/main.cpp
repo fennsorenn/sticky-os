@@ -22,6 +22,9 @@
 #ifdef SEED_BLE_SPIKE
 #include "seed/BleSpike.h"
 #endif
+#ifdef SEED_APPS
+#include "seed/AppRegistry.h"
+#endif
 #include <SPI.h>
 #include <TrustedTime.h>
 #include <VectorFontSupport.h>
@@ -595,6 +598,13 @@ void enterDeepSleep(bool fromTimeout = false) {
   // floor now so a later cold boot resumes from it.
   trustedtime::note();
 
+#ifdef SEED_APPS
+  {
+    RenderLock lock;  // keeps on_save from overlapping an app's on_draw
+    seedapps::saveAll();
+  }
+#endif
+
   // Stop Bluetooth before plugin delivery can start WiFi; a timeout defers delivery.
   deepSleepInProgress = true;
   const bool bluetoothStopped = bleturner::beforeSleep(2000);
@@ -905,6 +915,11 @@ void setup() {
   bool needsWakeRefresh = false;
 
   setupDisplayAndFonts(resume != BootResume::Splash);
+
+#ifdef SEED_APPS
+  // After settings (UI language) and fonts; before the first activity, so Home lists the apps.
+  seedapps::loadAll(renderer);
+#endif
 
   switch (resume) {
     case BootResume::Silent:

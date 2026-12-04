@@ -81,6 +81,9 @@ class HomeActivity final : public Activity {
   void onPluginsOpen();
 
   int getMenuItemCount() const;
+  // seed: installed apps listed after Library (list home only; the cover grid has no app slots).
+  static constexpr int kFirstAppEntry = 2;
+  int appEntryCount() const;
   bool storeCoverBuffer();    // Store frame buffer for cover image
   bool restoreCoverBuffer();  // Restore frame buffer from stored cover
   void freeCoverBuffer();     // Free the stored cover buffer

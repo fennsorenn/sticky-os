@@ -27,6 +27,9 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
+#ifdef SEED_APPS
+#include "seed/AppHostActivity.h"
+#endif
 
 int HomeActivity::getMenuItemCount() const {
   int count = 4;  // File Browser, Library, File transfer, Settings
@@ -36,7 +39,15 @@ int HomeActivity::getMenuItemCount() const {
   if (slotItem() != HomeMenuItem::NONE) {
     count++;
   }
-  return count;
+  return count + appEntryCount();
+}
+
+int HomeActivity::appEntryCount() const {
+#ifdef SEED_APPS
+  return coverGridUi ? 0 : seedapps::count();
+#else
+  return 0;
+#endif
 }
 
 void HomeActivity::loadRecentBooks(int maxBooks) {
@@ -275,7 +286,9 @@ void HomeActivity::onEnter() {
   }
 
   const auto base = static_cast<int>(recentBooks.size());
-  selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
+  int initialIndex = menuItemToIndex(initialMenuItem, slotItem());
+  if (initialIndex >= kFirstAppEntry) initialIndex += appEntryCount();
+  selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + initialIndex;
 
   // Trigger first update
   requestUpdate();
@@ -336,7 +349,17 @@ void HomeActivity::loop() {
       onRecentBookSelected(recentBooks[selectorIndex].path);
       return;
     }
-    const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
+    int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
+    // seed: app entries sit at menu indexes [2, 2 + apps), right after Library.
+    const int apps = appEntryCount();
+    if (menuIndex >= kFirstAppEntry && menuIndex < kFirstAppEntry + apps) {
+#ifdef SEED_APPS
+      activityManager.replaceActivity(
+          std::make_unique<AppHostActivity>(renderer, mappedInput, seedapps::get(menuIndex - kFirstAppEntry)));
+#endif
+      return;
+    }
+    if (menuIndex >= kFirstAppEntry + apps) menuIndex -= apps;
     switch (indexToMenuItem(menuIndex, slotItem())) {
       case HomeMenuItem::FILE_BROWSER:
         onFileBrowserOpen();
@@ -574,6 +597,12 @@ void HomeActivity::render(RenderLock&&) {
     menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
     menuIcons.insert(menuIcons.begin() + 2, hasPlugins ? Plugins : Book);
   }
+#ifdef SEED_APPS
+  for (int i = appEntryCount() - 1; i >= 0; i--) {
+    menuItems.insert(menuItems.begin() + kFirstAppEntry, seedapps::get(i)->app->name);
+    menuIcons.insert(menuIcons.begin() + kFirstAppEntry, Blocks);
+  }
+#endif
 
   if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) {
     // Insert Continue Reading at the top if enabled in theme

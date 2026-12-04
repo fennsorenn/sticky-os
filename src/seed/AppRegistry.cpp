@@ -1,0 +1,267 @@
+// seed: loads installed native apps and implements the host side of sticky_api v1.
+#ifdef SEED_APPS
+
+#include "AppRegistry.h"
+
+#include <Arduino.h>
+#include <GfxRenderer.h>
+#include <I18n.h>
+#include <Logging.h>
+#include <Preferences.h>
+#include <esp_elf.h>
+#include <esp_heap_caps.h>
+#include <esp_partition.h>
+
+#include <atomic>
+#include <cerrno>
+#include <cstring>
+#include <ctime>
+
+#include "fontIds.h"
+
+namespace seedapps {
+namespace {
+
+constexpr uint32_t kSlotMagic = 0x50504153;  // "SAPP" little-endian
+constexpr uint32_t kSlotSize = 0x100000;
+constexpr int kSlotCount = 16;
+
+struct SlotHeader {
+  uint32_t magic;
+  uint32_t elfSize;
+  uint32_t reserved[2];
+};
+
+struct SlotSource {
+  const esp_partition_t* part;
+  uint32_t base;  // slot offset in the partition
+  uint32_t elfSize;
+};
+
+size_t srcSize(void* ctx) { return static_cast<SlotSource*>(ctx)->elfSize; }
+
+int srcRead(void* ctx, size_t off, void* buf, size_t len) {
+  const auto* s = static_cast<SlotSource*>(ctx);
+  if (off > s->elfSize || len > s->elfSize - off) return -EINVAL;
+  return esp_partition_read(s->part, s->base + sizeof(SlotHeader) + off, buf, len) == ESP_OK ? 0 : -EIO;
+}
+
+GfxRenderer* gRenderer = nullptr;
+esp_elf_t gElf[kMaxApps];
+LoadedApp gApps[kMaxApps];
+int gCount = 0;
+const LoadedApp* gCurrent = nullptr;
+bool gDrawing = false;
+std::atomic<int> gRedraw{0};
+
+const char* appName() { return gCurrent && gCurrent->app->name ? gCurrent->app->name : "?"; }
+
+int fontId(int32_t font) {
+  switch (font) {
+    case STICKY_FONT_SMALL:
+      return SMALL_FONT_ID;
+    case STICKY_FONT_MEDIUM:
+      return NOTOSANS_16_FONT_ID;
+    case STICKY_FONT_LARGE:
+      return NOTOSANS_18_FONT_ID;
+    default:
+      return UI_12_FONT_ID;
+  }
+}
+
+EpdFontFamily::Style style(uint32_t flags) {
+  return (flags & STICKY_TEXT_BOLD) ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
+}
+
+// ---- host functions ----
+
+void apiLog(const char* msg) { LOG_INF("APP", "[%s] %s", appName(), msg ? msg : "(null)"); }
+uint32_t apiMillis() { return millis(); }
+
+int32_t apiScreenWidth() { return gRenderer->getScreenWidth(); }
+int32_t apiScreenHeight() { return gRenderer->getScreenHeight(); }
+void apiClear() {
+  if (gDrawing) gRenderer->clearScreen(0xFF);
+}
+void apiFillRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t black) {
+  if (gDrawing) gRenderer->fillRect(x, y, w, h, black != 0);
+}
+void apiDrawRect(int32_t x, int32_t y, int32_t w, int32_t h, int32_t lw, int32_t black) {
+  if (gDrawing) gRenderer->drawRect(x, y, w, h, lw < 1 ? 1 : lw, black != 0);
+}
+void apiDrawLine(int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t lw, int32_t black) {
+  if (gDrawing) gRenderer->drawLine(x1, y1, x2, y2, lw < 1 ? 1 : lw, black != 0);
+}
+void apiDrawText(int32_t font, int32_t x, int32_t y, const char* utf8, uint32_t flags) {
+  if (gDrawing && utf8) gRenderer->drawText(fontId(font), x, y, utf8, !(flags & STICKY_TEXT_WHITE), style(flags));
+}
+int32_t apiTextWidth(int32_t font, const char* utf8, uint32_t flags) {
+  return utf8 ? gRenderer->getTextWidth(fontId(font), utf8, style(flags)) : 0;
+}
+int32_t apiLineHeight(int32_t font) { return gRenderer->getLineHeight(fontId(font)); }
+int32_t apiFramebuffer(sticky_fb_t* fb) {
+  if (!gDrawing || !fb) return -1;
+  fb->pixels = gRenderer->getFrameBuffer();
+  fb->stride = gRenderer->getDisplayWidthBytes();
+  fb->width = fb->stride * 8;
+  fb->height = gRenderer->getWriteRows();
+  return 0;
+}
+
+void apiRequestRedraw(uint32_t mode) {
+  const int want = mode == STICKY_REDRAW_FULL ? 2 : 1;
+  int cur = gRedraw.load();
+  while (cur < want && !gRedraw.compare_exchange_weak(cur, want)) {
+  }
+}
+
+int32_t apiKvGet(const char* key, void* buf, uint32_t len) {
+  if (!gCurrent || !key) return -1;
+  Preferences p;
+  if (!p.begin(gCurrent->kvNamespace, true)) return -1;
+  int32_t ret = -1;
+  if (p.isKey(key)) {
+    const size_t stored = p.getBytesLength(key);
+    if (buf && len) p.getBytes(key, buf, stored < len ? stored : len);
+    ret = static_cast<int32_t>(stored);
+  }
+  p.end();
+  return ret;
+}
+
+int32_t apiKvSet(const char* key, const void* data, uint32_t len) {
+  if (!gCurrent || !key || (len && !data)) return -1;
+  Preferences p;
+  if (!p.begin(gCurrent->kvNamespace, false)) return -1;
+  const bool ok = p.putBytes(key, data, len) == len;
+  p.end();
+  return ok ? 0 : -1;
+}
+
+uint32_t apiTimeNow() {
+  const time_t t = time(nullptr);
+  return t > 1600000000 ? static_cast<uint32_t>(t) : 0;
+}
+
+sticky_api_t gApi = {
+    STICKY_API_VERSION,
+    sizeof(sticky_api_t),
+    apiLog,
+    apiMillis,
+    apiScreenWidth,
+    apiScreenHeight,
+    apiClear,
+    apiFillRect,
+    apiDrawRect,
+    apiDrawLine,
+    apiDrawText,
+    apiTextWidth,
+    apiLineHeight,
+    apiFramebuffer,
+    apiRequestRedraw,
+    apiKvGet,
+    apiKvSet,
+    apiTimeNow,
+    STICKY_LANG_EN,
+};
+
+// NVS namespace from the app name: "a_" + up to 13 alphanumeric characters.
+void makeNamespace(const char* name, char* out) {
+  int n = 0;
+  out[n++] = 'a';
+  out[n++] = '_';
+  for (const char* p = name; p && *p && n < 15; p++) {
+    const char c = *p;
+    if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) out[n++] = c;
+  }
+  out[n] = '\0';
+}
+
+bool loadSlot(const esp_partition_t* part, int slot) {
+  SlotHeader hdr;
+  const uint32_t base = slot * kSlotSize;
+  if (esp_partition_read(part, base, &hdr, sizeof hdr) != ESP_OK || hdr.magic != kSlotMagic) return false;
+  if (hdr.elfSize == 0 || hdr.elfSize > kSlotSize - sizeof hdr) {
+    LOG_ERR("APPS", "slot %d: bad size %lu", slot, (unsigned long)hdr.elfSize);
+    return false;
+  }
+  if (gCount >= kMaxApps) return false;
+
+  const uint32_t t0 = micros();
+  esp_elf_t* elf = &gElf[gCount];
+  if (esp_elf_init(elf) < 0) return false;
+  SlotSource src{part, base, hdr.elfSize};
+  const elf_source_t source = {srcSize, srcRead, nullptr, &src};
+  if (esp_elf_relocate_source(elf, &source) < 0 || !elf->entry) {
+    LOG_ERR("APPS", "slot %d: relocation failed", slot);
+    esp_elf_deinit(elf);
+    return false;
+  }
+  const auto entry = reinterpret_cast<sticky_app_entry_fn>(elf->entry);
+  const sticky_app_t* app = entry(&gApi);
+  if (!app || app->api_version != STICKY_API_VERSION || !app->name) {
+    LOG_ERR("APPS", "slot %d: app rejected (api %u, host %u)", slot, app ? (unsigned)app->api_version : 0u,
+            (unsigned)STICKY_API_VERSION);
+    esp_elf_deinit(elf);
+    return false;
+  }
+  LoadedApp& la = gApps[gCount];
+  la.app = app;
+  la.slot = slot;
+  makeNamespace(app->name, la.kvNamespace);
+
+  gCurrent = &la;
+  const int startRet = app->on_start ? app->on_start() : 0;
+  gCurrent = nullptr;
+  if (startRet != 0) {
+    LOG_ERR("APPS", "slot %d '%s': on_start returned %d", slot, app->name, startRet);
+    esp_elf_deinit(elf);
+    return false;
+  }
+  LOG_INF("APPS", "slot %d: '%s' loaded (%lu B) in %lu us", slot, app->name, (unsigned long)hdr.elfSize,
+          (unsigned long)(micros() - t0));
+  gCount++;
+  return true;
+}
+
+}  // namespace
+
+void loadAll(GfxRenderer& renderer) {
+  gRenderer = &renderer;
+  gApi.lang = I18N.getLanguage() == Language::DE ? STICKY_LANG_DE : STICKY_LANG_EN;
+  const esp_partition_t* part =
+      esp_partition_find_first(ESP_PARTITION_TYPE_DATA, static_cast<esp_partition_subtype_t>(0x40), "apps");
+  if (!part) {
+    LOG_INF("APPS", "no apps partition");
+    return;
+  }
+  const uint32_t psram0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  const int slots = static_cast<int>(part->size / kSlotSize) < kSlotCount ? part->size / kSlotSize : kSlotCount;
+  for (int s = 0; s < slots; s++) loadSlot(part, s);
+  LOG_INF("APPS", "%d app(s) loaded, PSRAM used %lu B", gCount,
+          (unsigned long)(psram0 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+}
+
+int count() { return gCount; }
+const LoadedApp* get(int index) { return index >= 0 && index < gCount ? &gApps[index] : nullptr; }
+
+void saveAll() {
+  const LoadedApp* prev = gCurrent;
+  for (int i = 0; i < gCount; i++) {
+    if (!gApps[i].app->on_save) continue;
+    gCurrent = &gApps[i];
+    gApps[i].app->on_save();
+  }
+  gCurrent = prev;
+}
+
+void setCurrent(const LoadedApp* app) { gCurrent = app; }
+const LoadedApp* current() { return gCurrent; }
+void beginDraw() { gDrawing = true; }
+void endDraw() { gDrawing = false; }
+bool redrawPending() { return gRedraw.load() != 0; }
+int takeRedrawRequest() { return gRedraw.exchange(0); }
+
+}  // namespace seedapps
+
+#endif  // SEED_APPS
