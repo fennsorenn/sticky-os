@@ -26,9 +26,10 @@ build time.
 | Module | Status | Notes |
 |--------|--------|-------|
 | elf-loader spike | implemented (PoC) | Branch `feature/elf-loader-spike`, behind `-DSEED_ELF_SPIKE`. `src/seed/ElfSpike.cpp` loads `../sdk/examples/hello` from an embedded fixture at boot, calls it through `sticky_api_t`, unloads it. Verified on hardware: 0.6 ms load, 384 B PSRAM, calls both ways, 0 B leaked. |
-| Host API (`sticky_api_t`) | v0 (log, millis) | Defined in `../sdk/include/sticky_api.h`. The app exports only `sticky_app_entry(api)` and returns its `sticky_app_t` descriptor. Drawing/input/storage are planned. |
+| Host API (`sticky_api_t`) | v1, implemented | Defined in `../sdk/include/sticky_api.h`: drawing (incl. rotated text), input events, lifecycle, key/value storage, time, language. Implemented in `src/seed/AppRegistry.cpp`. |
 | BLE companion spike | spike (verified from PC; phone test pending) | Branch `feature/ble-companion-spike`, behind `-DSEED_BLE_SPIKE` (sticky env only). `src/seed/BleSpike.cpp` runs a NimBLE GATT peripheral for ping and buffered transfer. See notes below. |
-| App manager / home screen | planned | Lists and launches ELF apps; reader is one of the entries. |
+| App text rotation (`STICKY_TEXT_ROT*`) | implemented | Branch `feature/app-text-rotation` (on top of `feature/own-update-source`). `apiDrawText` in `src/seed/AppRegistry.cpp`; no renderer changes. See [modules/app-text-rotation.md](modules/app-text-rotation.md). |
+| App manager / home screen | implemented (`feature/app-host`) | `AppRegistry` loads apps from the 16 apps-partition slots at boot; each app is an entry on Home after Library and runs in `AppHostActivity`. |
 | Sticky SD card init | WIP (investigation) | See below. |
 
 ### Sticky SD card init (investigation)
