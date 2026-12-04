@@ -6,6 +6,7 @@
 //     0x02 BEGIN [u32 total length] -> starts a transfer
 //     0x03 DATA  [bytes]            -> appended
 //     0x04 END   [u32 crc32]        -> notify 0x84 [u8 ok][u32 len][u32 crc][u32 ms]
+//     0x05 DROP                     -> device disconnects (tests the page's auto-reconnect)
 //   TX (read / notify) replies; reading it returns a short info string.
 // All integers little-endian. CRC-32 is the zlib/IEEE one.
 //
@@ -96,7 +97,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
 };
 
 class RxCallbacks : public NimBLECharacteristicCallbacks {
-  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo& info) override {
     const NimBLEAttValue v = c->getValue();
     const uint8_t* p = v.data();
     const size_t n = v.size();
@@ -141,6 +142,10 @@ class RxCallbacks : public NimBLECharacteristicCallbacks {
         reply(out, sizeof out);
         break;
       }
+      case 0x05:  // DROP
+        LOG_INF("SEEDBLE", "drop requested by the phone");
+        NimBLEDevice::getServer()->disconnect(info.getConnHandle());
+        break;
       default:
         LOG_INF("SEEDBLE", "unknown frame type 0x%02x (%u bytes)", p[0], (unsigned)n);
     }
