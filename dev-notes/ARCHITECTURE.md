@@ -19,6 +19,7 @@ build time.
 | `../sdk` | Shared host<->app interface: C function table `sticky_api_t`, app entry point, linker/build helpers |
 | `../app-mtg` | MTG life counter app (2-5 players) |
 | `../app-notes` | To-do / shopping list app |
+| `../companion` | Phone companion: Web Bluetooth test page (public, GitHub `fennsorenn/sticky-companion`, served via GitHub Pages) |
 
 ## Modules
 
@@ -26,6 +27,7 @@ build time.
 |--------|--------|-------|
 | elf-loader spike | implemented (PoC) | Branch `feature/elf-loader-spike`, behind `-DSEED_ELF_SPIKE`. `src/seed/ElfSpike.cpp` loads `../sdk/examples/hello` from an embedded fixture at boot, calls it through `sticky_api_t`, unloads it. Verified on hardware: 0.6 ms load, 384 B PSRAM, calls both ways, 0 B leaked. |
 | Host API (`sticky_api_t`) | v0 (log, millis) | Defined in `../sdk/include/sticky_api.h`. The app exports only `sticky_app_entry(api)` and returns its `sticky_app_t` descriptor. Drawing/input/storage are planned. |
+| BLE companion spike | spike (verified from PC; phone test pending) | Branch `feature/ble-companion-spike`, behind `-DSEED_BLE_SPIKE` (sticky env only). `src/seed/BleSpike.cpp` runs a NimBLE GATT peripheral for ping and buffered transfer. See notes below. |
 | App manager / home screen | planned | Lists and launches ELF apps; reader is one of the entries. |
 | Sticky SD card init | WIP (investigation) | See below. |
 
@@ -60,6 +62,34 @@ Unclear so far: which difference is the cause; root cause and fix not yet confir
   the instruction bus (LoadStoreError on byte reads). `../sdk/mk/app.ld` aligns `.rodata`.
 - The host calls `elf.entry` directly with its own signature instead of
   `esp_elf_request(argc, argv)`.
+
+## BLE companion spike notes
+
+- Started in `setup()` right after `seedElfSpikeRun()`. In `loop()` a connected phone
+  counts as activity (no auto-sleep while connected).
+- NimBLE role flags: the upstream page-turner profile (`[ble_page_turner]`) disables the
+  peripheral/broadcaster roles via `-DCONFIG_BT_NIMBLE_ROLE_*_DISABLED`, which
+  `nimconfig.h` honors. `env:sticky` undoes them with `-U` for the same names. sdkconfig
+  is unchanged, so no core rebuild is needed.
+- Advertises as `Sticky-XXXX` (last 2 MAC bytes), name in the scan response. Requests
+  MTU 247 and, on connect, a 15-30 ms connection interval.
+- GATT service `440c0001-2ed4-473d-a590-53555a93e889`: RX `440c0002` (write / write
+  without response), TX `440c0003` (read / notify). Frames, little-endian:
+
+  | Request | Response |
+  |---------|----------|
+  | `0x01` PING `[u32 seq]` | `0x81 [u32 seq]` |
+  | `0x02` BEGIN `[u32 len]` | - |
+  | `0x03` DATA `[bytes]` | - |
+  | `0x04` END `[u32 crc32 (zlib)]` | `0x84 [u8 ok][u32 len][u32 crc][u32 ms]` |
+
+  Receive buffer: 16 KB in PSRAM.
+- Measured from a Linux PC (bleak): setup 45-90 ms at boot, ~198 KB internal heap free
+  afterwards; connect ~1.9 s; ping RTT 90 ms; 691-byte UTF-8 list in 0.5 s at MTU 247 /
+  30 ms interval (CRC match), 5.7 s at MTU 23 / 50 ms.
+- Known limitation: conflicts with the page-turner module if both are enabled (both own
+  NimBLE); not handled.
+- Open: phone test (Android Chrome; iPhone via Bluefy / BLE Link).
 
 ## Build notes
 
