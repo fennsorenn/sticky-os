@@ -34,6 +34,10 @@ class AppHostActivity final : public Activity {
     float turned = 0.0f;   // since the last step
     float total = 0.0f;    // whole contact, for the log
     int samples = 0;
+    // Last raw points: a median of 3 drops the single far-off samples the touch
+    // controller sometimes reports, which would read as a sharp turn backwards.
+    int rawX[3] = {}, rawY[3] = {};
+    int rawCount = 0;
   } circle;
   void trackCircle();
 

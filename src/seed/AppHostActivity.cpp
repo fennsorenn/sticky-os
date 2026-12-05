@@ -4,6 +4,7 @@
 
 #include <Logging.h>
 
+#include <algorithm>
 #include <cmath>
 
 void AppHostActivity::onEnter() {
@@ -72,6 +73,19 @@ void AppHostActivity::trackCircle() {
     circle = Circle{};
     circle.down = true;
     circle.fingers = fingers;
+  }
+  // median of the last 3 raw points
+  circle.rawX[circle.rawCount % 3] = x;
+  circle.rawY[circle.rawCount % 3] = y;
+  circle.rawCount++;
+  if (circle.rawCount >= 3) {
+    const auto median3 = [](const int* v) {
+      return std::max(std::min(v[0], v[1]), std::min(std::max(v[0], v[1]), v[2]));
+    };
+    x = median3(circle.rawX);
+    y = median3(circle.rawY);
+  }
+  if (circle.rawCount == 1) {
     circle.downX = circle.lastX = x;
     circle.downY = circle.lastY = y;
     return;
