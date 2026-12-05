@@ -21,6 +21,20 @@ class AppHostActivity final : public Activity {
   int queueHead = 0;
   int queueCount = 0;
 
+  // Circle gesture: sums the turning of the path of the finger (or of the centroid of
+  // several) while it is down; every full turn (2 pi) sends one STICKY_EV_ROTATE. A
+  // contact that circled sends no tap or swipe when it ends. Main loop only.
+  struct Circle {
+    bool down = false;
+    int fingers = 1;       // most fingers seen during this contact
+    bool circled = false;  // this contact (or the last one, until the next touch-down)
+    int downX = 0, downY = 0, lastX = 0, lastY = 0;
+    bool haveHeading = false;
+    float heading = 0.0f;
+    float turned = 0.0f;
+  } circle;
+  void trackCircle();
+
   void dispatch(const sticky_event_t& ev);
   void deliverQueued();
 

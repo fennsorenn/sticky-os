@@ -4,6 +4,8 @@
 
 #include <Logging.h>
 
+#include <cmath>
+
 void AppHostActivity::onEnter() {
   Activity::onEnter();
   LOG_INF("APPS", "'%s' to front", app->app->name);
@@ -49,6 +51,58 @@ void AppHostActivity::deliverQueued() {
   }
 }
 
+void AppHostActivity::trackCircle() {
+  constexpr int kStepPx = 12;        // path samples closer than this are jitter
+  constexpr float kMaxTurn = 2.0f;   // radians between samples; more is a jump, not a curve
+  constexpr float kFullTurn = 6.2831853f;
+  int x = 0;
+  int y = 0;
+  const int fingers = mappedInput.screenTouchContacts(x, y);
+  if (fingers == 0) {
+    circle.down = false;
+    return;
+  }
+  if (!circle.down) {
+    circle = Circle{};
+    circle.down = true;
+    circle.fingers = fingers;
+    circle.downX = circle.lastX = x;
+    circle.downY = circle.lastY = y;
+    return;
+  }
+  if (fingers > circle.fingers) {
+    // A finger joined: the centroid jumps, so start the path again.
+    circle.fingers = fingers;
+    circle.lastX = x, circle.lastY = y;
+    circle.haveHeading = false;
+    circle.turned = 0.0f;
+    return;
+  }
+  if (fingers < circle.fingers) return;  // lifting one of several fingers: ignore
+  const int dx = x - circle.lastX;
+  const int dy = y - circle.lastY;
+  if (dx * dx + dy * dy < kStepPx * kStepPx) return;
+  circle.lastX = x;
+  circle.lastY = y;
+  const float heading = atan2f(static_cast<float>(dy), static_cast<float>(dx));
+  if (circle.haveHeading) {
+    float d = heading - circle.heading;
+    if (d > 3.14159265f) d -= kFullTurn;
+    if (d < -3.14159265f) d += kFullTurn;
+    circle.turned = fabsf(d) < kMaxTurn ? circle.turned + d : 0.0f;
+  }
+  circle.heading = heading;
+  circle.haveHeading = true;
+  // Screen y points down, so a growing angle turns clockwise.
+  if (circle.turned >= kFullTurn || circle.turned <= -kFullTurn) {
+    const bool cw = circle.turned > 0;
+    circle.turned += cw ? -kFullTurn : kFullTurn;
+    circle.circled = true;
+    dispatch({STICKY_EV_ROTATE, circle.downX, circle.downY, cw ? STICKY_ROTATE_CW : STICKY_ROTATE_CCW,
+              static_cast<uint32_t>(circle.fingers > 1 ? 2 : 1)});
+  }
+}
+
 void AppHostActivity::loop() {
   if (mappedInput.wasBackGesture()) {
     activityManager.goHome();
@@ -62,23 +116,32 @@ void AppHostActivity::loop() {
 
   int x = 0;
   int y = 0;
+  trackCircle();
   if (mappedInput.wasScreenLongPress(x, y)) dispatch({STICKY_EV_LONG_PRESS, x, y, 0});
-  if (mappedInput.wasScreenTapped(x, y)) dispatch({STICKY_EV_TAP, x, y, 0});
+  // A contact that drew circles ends without a tap or swipe.
+  if (mappedInput.wasScreenTapped(x, y) && !circle.circled) dispatch({STICKY_EV_TAP, x, y, 0});
 
   int sx = 0;
   int sy = 0;
-  switch (mappedInput.wasSwipe(&sx, &sy)) {
+  int swipeFingers = 1;
+  MappedInputManager::SwipeDir swipe = mappedInput.wasSwipe(&sx, &sy);
+  if (swipe == MappedInputManager::SwipeDir::None) {
+    swipe = mappedInput.wasMultiFingerSwipe(swipeFingers, &sx, &sy);
+    if (swipeFingers != 2) swipe = MappedInputManager::SwipeDir::None;  // only two-finger swipes
+  }
+  const uint32_t sf = static_cast<uint32_t>(swipeFingers);
+  switch (circle.circled ? MappedInputManager::SwipeDir::None : swipe) {
     case MappedInputManager::SwipeDir::Left:
-      dispatch({STICKY_EV_SWIPE, sx, sy, STICKY_SWIPE_LEFT});
+      dispatch({STICKY_EV_SWIPE, sx, sy, STICKY_SWIPE_LEFT, sf});
       break;
     case MappedInputManager::SwipeDir::Right:
-      dispatch({STICKY_EV_SWIPE, sx, sy, STICKY_SWIPE_RIGHT});
+      dispatch({STICKY_EV_SWIPE, sx, sy, STICKY_SWIPE_RIGHT, sf});
       break;
     case MappedInputManager::SwipeDir::Up:
-      dispatch({STICKY_EV_SWIPE, sx, sy, STICKY_SWIPE_UP});
+      dispatch({STICKY_EV_SWIPE, sx, sy, STICKY_SWIPE_UP, sf});
       break;
     case MappedInputManager::SwipeDir::Down:
-      dispatch({STICKY_EV_SWIPE, sx, sy, STICKY_SWIPE_DOWN});
+      dispatch({STICKY_EV_SWIPE, sx, sy, STICKY_SWIPE_DOWN, sf});
       break;
     default:
       break;
@@ -90,6 +153,7 @@ void AppHostActivity::loop() {
 
 void AppHostActivity::render(RenderLock&&) {
   const int mode = seedapps::takeRedrawRequest();
+  const uint32_t t0 = millis();
   seedapps::beginDraw();
   if (app->app->on_draw) {
     app->app->on_draw();
@@ -97,9 +161,14 @@ void AppHostActivity::render(RenderLock&&) {
     renderer.clearScreen(0xFF);
   }
   seedapps::endDraw();
+  const uint32_t t1 = millis();
+  const bool half = firstRender || mode == 2;
   // "Full" uses the half refresh: it clears ghosting at a third of the full waveform's time.
-  renderer.displayBuffer(firstRender || mode == 2 ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
+  renderer.displayBuffer(half ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstRender = false;
+  LOG_INF("APPS", "render %dx%d: draw %lu ms, %s refresh %lu ms", renderer.getScreenWidth(),
+          renderer.getScreenHeight(), (unsigned long)(t1 - t0), half ? "half" : "fast",
+          (unsigned long)(millis() - t1));
 }
 
 #endif  // SEED_APPS

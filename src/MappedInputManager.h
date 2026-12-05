@@ -102,6 +102,10 @@ class MappedInputManager {
   // contact ends.
   bool wasScreenLongPress(int& x, int& y) const;
   bool isScreenTouchHeld(int& x, int& y) const;
+  // Fingers on the screen now and their centroid (logical); 0 when none.
+  int screenTouchContacts(int& x, int& y) const;
+  // 2-4 finger swipe on release: direction, finger count and centroid start point.
+  SwipeDir wasMultiFingerSwipe(int& fingers, int* startX = nullptr, int* startY = nullptr) const;
   // Raw release edge, also true when the contact ended in a swipe or drag-off
   // (which wasScreenTapped never reports). InputSnapshot builders forward it
   // off-target so FreeInkUI routing clears its pressed-element state.
