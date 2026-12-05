@@ -19,8 +19,9 @@
 #ifdef SEED_ELF_SPIKE
 #include "seed/ElfSpike.h"
 #endif
-#ifdef SEED_BLE_SPIKE
-#include "seed/BleSpike.h"
+#ifdef SEED_BLE
+#include "seed/BleFiles.h"
+#include "seed/SeedBle.h"
 #endif
 #ifdef SEED_APPS
 #include "seed/AppRegistry.h"
@@ -777,8 +778,9 @@ void setup() {
 #ifdef SEED_ELF_SPIKE
   seedElfSpikeRun();
 #endif
-#ifdef SEED_BLE_SPIKE
-  seedBleSpikeStart();
+#ifdef SEED_BLE
+  blefiles::begin(renderer, mappedInputManager);
+  seedBleStart();
 #endif
 
   // SD Card Initialization
@@ -1171,8 +1173,8 @@ void loop() {
                          halTiltSensor.hadActivity() || remoteActed;
   if (userInput) lastInputTime = millis();
   idleDisplayWhileAwake();
-#ifdef SEED_BLE_SPIKE
-  const bool seedBleBusy = seedBleSpikeConnected();  // a connected phone keeps the device awake
+#ifdef SEED_BLE
+  const bool seedBleBusy = seedBleConnected();  // a connected phone keeps the device awake
 #else
   constexpr bool seedBleBusy = false;
 #endif
@@ -1293,6 +1295,9 @@ void loop() {
     activityManager.requestUpdate();
   }
 
+#ifdef SEED_BLE
+  blefiles::loop();  // before the activities, so a transfer's progress screen is pushed this pass
+#endif
   const unsigned long activityStartTime = millis();
   activityManager.loop();
   const unsigned long activityDuration = millis() - activityStartTime;

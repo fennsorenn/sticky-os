@@ -1,4 +1,4 @@
-// seed: BLE companion proof of concept.
+// seed: BLE link to the companion web page.
 //
 // One service, two characteristics:
 //   RX (write / write without response) frames from the phone, first byte = type:
@@ -7,13 +7,14 @@
 //     0x03 DATA  [bytes]            -> appended
 //     0x04 END   [u32 crc32]        -> notify 0x84 [u8 ok][u32 len][u32 crc][u32 ms]
 //     0x05 DROP                     -> device disconnects (tests the page's auto-reconnect)
+//     0x10..0x1F file explorer requests -> BleFiles.cpp (protocol described there)
 //   TX (read / notify) replies; reading it returns a short info string.
 // All integers little-endian. CRC-32 is the zlib/IEEE one.
 //
 // The page lives in the companion repo (seed/companion, GitHub Pages).
-#ifdef SEED_BLE_SPIKE
+#ifdef SEED_BLE
 
-#include "BleSpike.h"
+#include "SeedBle.h"
 
 #include <Arduino.h>
 #include <Logging.h>
@@ -21,6 +22,8 @@
 #include <esp_heap_caps.h>
 
 #include <atomic>
+
+#include "BleFiles.h"
 #include <cstring>
 
 namespace {
@@ -32,6 +35,7 @@ constexpr uint32_t kMaxTransfer = 16 * 1024;
 
 NimBLECharacteristic* gTx = nullptr;
 std::atomic<bool> gConnected{false};
+std::atomic<uint16_t> gMtu{23};
 
 char* gBuf = nullptr;  // PSRAM, kMaxTransfer + 1
 uint32_t gExpected = 0;
@@ -57,7 +61,7 @@ void wr32(uint8_t* p, uint32_t v) {
 }
 
 void reply(const uint8_t* data, size_t len) {
-  if (gTx) gTx->notify(data, len);
+  seedBleNotify(data, len);
 }
 
 void logTransfer() {
@@ -86,10 +90,15 @@ class ServerCallbacks : public NimBLEServerCallbacks {
   }
   void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int reason) override {
     gConnected = false;
+    gMtu = 23;
+    blefiles::onDisconnect();
     LOG_INF("SEEDBLE", "disconnected, reason 0x%x; advertising again", reason);
     NimBLEDevice::startAdvertising();
   }
-  void onMTUChange(uint16_t mtu, NimBLEConnInfo&) override { LOG_INF("SEEDBLE", "MTU %u", mtu); }
+  void onMTUChange(uint16_t mtu, NimBLEConnInfo&) override {
+    gMtu = mtu;
+    LOG_INF("SEEDBLE", "MTU %u", mtu);
+  }
   void onConnParamsUpdate(NimBLEConnInfo& info) override {
     LOG_INF("SEEDBLE", "conn params: interval %.2f ms, latency %u, timeout %u ms", info.getConnInterval() * 1.25f,
             info.getConnLatency(), info.getConnTimeout() * 10);
@@ -102,6 +111,10 @@ class RxCallbacks : public NimBLECharacteristicCallbacks {
     const uint8_t* p = v.data();
     const size_t n = v.size();
     if (n == 0) return;
+    if (p[0] >= 0x10 && p[0] <= 0x1F) {
+      blefiles::onFrame(p, n);
+      return;
+    }
     switch (p[0]) {
       case 0x01: {  // PING
         if (n < 5) return;
@@ -157,9 +170,13 @@ RxCallbacks gRxCallbacks;
 
 }  // namespace
 
-bool seedBleSpikeConnected() { return gConnected; }
+bool seedBleConnected() { return gConnected; }
 
-void seedBleSpikeStart() {
+bool seedBleNotify(const uint8_t* data, size_t len) { return gConnected && gTx && gTx->notify(data, len); }
+
+size_t seedBleMaxPayload() { return gMtu - 3; }
+
+void seedBleStart() {
   gBuf = static_cast<char*>(heap_caps_malloc(kMaxTransfer + 1, MALLOC_CAP_SPIRAM));
   if (!gBuf) {
     LOG_ERR("SEEDBLE", "no PSRAM for the receive buffer");
@@ -183,7 +200,7 @@ void seedBleSpikeStart() {
   NimBLECharacteristic* rx = svc->createCharacteristic(kRxUuid, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
   rx->setCallbacks(&gRxCallbacks);
   gTx = svc->createCharacteristic(kTxUuid, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
-  gTx->setValue("seed-ble-spike v0");
+  gTx->setValue("seed-ble v1");
   svc->start();
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
@@ -202,4 +219,4 @@ void seedBleSpikeStart() {
           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }
 
-#endif  // SEED_BLE_SPIKE
+#endif  // SEED_BLE

@@ -64,15 +64,20 @@ iPhone via Bluefy).
 2. **Device structure:** the NimBLE callback copies requests and data into a PSRAM ring buffer
    (32 KB, covers the 16 KB window twice); `BleFiles::loop()` on the main loop drains it and does
    the `Storage` calls. One transfer at a time; a second gets "busy".
-3. **Progress:** when an upload or download starts, `BleTransferActivity` is pushed on top of
+3. **Progress** (decision: full screen): when an upload or download starts, `BleTransferActivity` is pushed on top of
    whatever is open (file name, folder, bar, KB/s) and popped when done or cancelled, so the
    previous screen comes back. Directory ops (list, mkdir, …) show nothing.
 4. **Companion page** `files/`: connect button, breadcrumb path, list (folders first), per-item
    menu (rename, move, delete, download), "New folder" and "Upload" (file picker, several
    files, uploaded one after another) for the open folder, progress bar, error texts from the
    status codes.
-5. Measure throughput on the iPhone early (step 1 with a 1 MB file); if it is far below
-   ~5 KB/s, stop and revisit window size / connection interval before building the UI.
+5. Measure throughput from the PC (bleak, scratchpad `blevenv`) with a 1 MB file once the
+   device side works; report the number (no iPhone gate, decision).
+6. **Wi-Fi hand-off** (decision): `0x18 WIFI [id][u8 on]` → the device joins its saved Wi-Fi
+   (STA), starts the built-in `CrossPointWebServer` and replies `0x99 [id][st][ip string]`; the
+   page opens `http://<ip>/` in a new tab (an HTTPS page cannot fetch from it, but may navigate
+   to it). Wi-Fi stops on `WIFI off`, on BLE disconnect, or when the user leaves the screen. On
+   the device this is the existing web server screen, pushed like the progress screen.
 
 ## Acceptance / verification
 
