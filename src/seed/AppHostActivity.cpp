@@ -27,8 +27,8 @@ void AppHostActivity::onExit() {
 }
 
 void AppHostActivity::dispatch(const sticky_event_t& ev) {
-  LOG_DBG("APPS", "event %lu (%ld,%ld) code %lu", (unsigned long)ev.type, (long)ev.x, (long)ev.y,
-          (unsigned long)ev.code);
+  LOG_DBG("APPS", "event %lu (%ld,%ld) code %lu fingers %lu", (unsigned long)ev.type, (long)ev.x, (long)ev.y,
+          (unsigned long)ev.code, (unsigned long)ev.fingers);
   if (queueCount == kQueueSize) {
     LOG_ERR("APPS", "input queue full, event dropped");
     return;
@@ -52,13 +52,19 @@ void AppHostActivity::deliverQueued() {
 }
 
 void AppHostActivity::trackCircle() {
-  constexpr int kStepPx = 12;        // path samples closer than this are jitter
-  constexpr float kMaxTurn = 2.0f;   // radians between samples; more is a jump, not a curve
+  constexpr int kStepPx = 12;  // path samples closer than this are jitter
   constexpr float kFullTurn = 6.2831853f;
+  // The first step fires a bit short of a full turn (hand-drawn circles often
+  // are); the rest of that turn carries over, so every later step is one full turn.
+  constexpr float kFirstStep = 0.8f * kFullTurn;
   int x = 0;
   int y = 0;
   const int fingers = mappedInput.screenTouchContacts(x, y);
   if (fingers == 0) {
+    if (circle.down && circle.samples > 2) {
+      LOG_DBG("APPS", "circle contact: %d samples, %d fingers, turned %d deg", circle.samples, circle.fingers,
+              static_cast<int>(circle.total * 57.29578f));
+    }
     circle.down = false;
     return;
   }
@@ -89,12 +95,15 @@ void AppHostActivity::trackCircle() {
     float d = heading - circle.heading;
     if (d > 3.14159265f) d -= kFullTurn;
     if (d < -3.14159265f) d += kFullTurn;
-    circle.turned = fabsf(d) < kMaxTurn ? circle.turned + d : 0.0f;
+    circle.turned += d;
+    circle.total += d;
   }
+  circle.samples++;
   circle.heading = heading;
   circle.haveHeading = true;
   // Screen y points down, so a growing angle turns clockwise.
-  if (circle.turned >= kFullTurn || circle.turned <= -kFullTurn) {
+  const float need = circle.circled ? kFullTurn : kFirstStep;
+  if (circle.turned >= need || circle.turned <= -need) {
     const bool cw = circle.turned > 0;
     circle.turned += cw ? -kFullTurn : kFullTurn;
     circle.circled = true;

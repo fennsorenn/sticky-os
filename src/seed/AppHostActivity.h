@@ -31,7 +31,9 @@ class AppHostActivity final : public Activity {
     int downX = 0, downY = 0, lastX = 0, lastY = 0;
     bool haveHeading = false;
     float heading = 0.0f;
-    float turned = 0.0f;
+    float turned = 0.0f;   // since the last step
+    float total = 0.0f;    // whole contact, for the log
+    int samples = 0;
   } circle;
   void trackCircle();
 
