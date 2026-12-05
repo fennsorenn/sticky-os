@@ -54,6 +54,7 @@
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "SeedBle.h"
+#include "SeedFiles.h"
 #include "activities/ActivityManager.h"
 #include "activities/network/CrossPointWebServerActivity.h"
 #include "network/ProtectedPaths.h"
@@ -61,6 +62,16 @@
 
 namespace blefiles {
 namespace {
+
+using seedfiles::isDir;
+using seedfiles::isHiddenName;
+using seedfiles::isProtected;
+using seedfiles::parentOf;
+
+bool toPath(const uint8_t* p, size_t n, std::string& out) {
+  return seedfiles::toPath(reinterpret_cast<const char*>(p), n, out);
+}
+void afterBookChanged(const std::string& path) { seedfiles::afterBookChanged(path); }
 
 enum Status : uint8_t { OK = 0, NOT_FOUND, EXISTS, REFUSED, IO_ERROR, BUSY, CANCELLED, BAD_REQUEST };
 
@@ -135,38 +146,6 @@ void reply32(uint8_t type, uint8_t id, uint8_t st, uint32_t v) {
   notifyRetry(out, sizeof out);
 }
 
-// Canonical absolute path ("/" for the root, no trailing slash).
-bool toPath(const uint8_t* p, size_t n, std::string& out) {
-  const std::string raw(reinterpret_cast<const char*>(p), n);
-  if (raw.find('\0') != std::string::npos) return false;
-  out = FsHelpers::normalisePath(raw);
-  if (out.empty() || out[0] != '/') out.insert(0, "/");
-  while (out.size() > 1 && out.back() == '/') out.pop_back();
-  return true;
-}
-
-bool isHiddenName(const char* name, size_t len) {
-  if (len > 0 && name[0] == '.') return true;
-  for (const auto* item : FsHelpers::HIDDEN_ITEMS) {
-    if (strlen(item) == len && strncmp(item, name, len) == 0) return true;
-  }
-  return false;
-}
-
-// Changes are refused for credential stores and for anything hidden (dot names,
-// system folders) anywhere in the path, like the web file manager.
-bool isProtected(const std::string& path) {
-  if (protectedpaths::isSensitivePath(path.c_str())) return true;
-  size_t start = 1;
-  while (start < path.size()) {
-    size_t end = path.find('/', start);
-    if (end == std::string::npos) end = path.size();
-    if (isHiddenName(path.c_str() + start, end - start)) return true;
-    start = end + 1;
-  }
-  return false;
-}
-
 // The book the reader has open (also while it waits under another screen).
 bool touchesOpenBook(const std::string& path) {
   if (!activityManager.isReaderActivity()) return false;
@@ -174,24 +153,6 @@ bool touchesOpenBook(const std::string& path) {
   if (open.empty()) return false;
   return open == path || (open.size() > path.size() && open.compare(0, path.size(), path) == 0 &&
                           (path == "/" || open[path.size()] == '/'));
-}
-
-std::string parentOf(const std::string& path) {
-  const size_t slash = path.rfind('/');
-  return slash == 0 ? "/" : path.substr(0, slash);
-}
-
-bool isDir(const std::string& path) {
-  HalFile f = Storage.open(path.c_str());
-  const bool dir = f && f.isDirectory();
-  if (f) f.close();
-  return dir;
-}
-
-void afterBookChanged(const std::string& path) {
-  clearBookCache(path);
-  sleepImageChanged(path.c_str());
-  if (library::isLibraryBookFile(path)) library::markLibraryIndexDirty();
 }
 
 // ---- requests ----
@@ -247,7 +208,9 @@ void doMkdir(uint8_t id, const uint8_t* p, size_t n) {
   if (isProtected(path)) return replyStatus(0x91, id, REFUSED);
   if (Storage.exists(path.c_str())) return replyStatus(0x91, id, EXISTS);
   if (!isDir(parentOf(path))) return replyStatus(0x91, id, NOT_FOUND);
-  replyStatus(0x91, id, Storage.mkdir(path.c_str(), false) ? OK : IO_ERROR);
+  const bool ok = Storage.mkdir(path.c_str(), false);
+  if (ok) seedfiles::markChanged();
+  replyStatus(0x91, id, ok ? OK : IO_ERROR);
 }
 
 bool removeTree(const std::string& path, int depth) {
@@ -285,14 +248,18 @@ void doDelete(uint8_t id, const uint8_t* p, size_t n) {
   if (!f) return replyStatus(0x92, id, NOT_FOUND);
   if (!f.isDirectory()) {
     f.close();
-    return replyStatus(0x92, id, removeBookFile(path) ? OK : IO_ERROR);
+    const bool ok = removeBookFile(path);
+    if (ok) seedfiles::markChanged();
+    return replyStatus(0x92, id, ok ? OK : IO_ERROR);
   }
   HalFile entry = f.openNextFile();
   const bool empty = !entry;
   if (entry) entry.close();
   f.close();
   if (!empty && !recursive) return replyStatus(0x92, id, EXISTS);  // folder not empty
-  replyStatus(0x92, id, removeTree(path, 0) ? OK : IO_ERROR);
+  const bool ok = removeTree(path, 0);
+  seedfiles::markChanged();  // also when it stopped halfway
+  replyStatus(0x92, id, ok ? OK : IO_ERROR);
 }
 
 void doMove(uint8_t id, const uint8_t* p, size_t n) {
@@ -309,11 +276,16 @@ void doMove(uint8_t id, const uint8_t* p, size_t n) {
   if (isDir(from)) {
     // a folder into itself; the books inside lose their reading caches (rebuilt on open)
     if (to.compare(0, from.size() + 1, from + "/") == 0) return replyStatus(0x93, id, BAD_REQUEST);
-    return replyStatus(0x93, id, Storage.rename(from.c_str(), to.c_str()) ? OK : IO_ERROR);
+    const bool ok = Storage.rename(from.c_str(), to.c_str());
+    if (ok) seedfiles::markChanged();
+    return replyStatus(0x93, id, ok ? OK : IO_ERROR);
   }
   clearBookCache(from);
   const bool ok = ClippingStore::moveBook(from, to);
-  if (ok) sleepImageChanged(to.c_str());
+  if (ok) {
+    sleepImageChanged(to.c_str());
+    seedfiles::markChanged();
+  }
   replyStatus(0x93, id, ok ? OK : IO_ERROR);
 }
 
@@ -397,6 +369,7 @@ void doEnd(const uint8_t* p, size_t n) {
   if (gT.done != gT.size || gT.crc != rd32(p)) return failUpload(IO_ERROR);
   if (!Storage.replaceFile(gT.part.c_str(), gT.path.c_str())) return failUpload(IO_ERROR);
   afterBookChanged(gT.path);
+  seedfiles::markChanged();
   LOG_INF("SEEDBLE", "upload %s done, %lu bytes in %lu ms", gT.path.c_str(), (unsigned long)gT.done,
           (unsigned long)(millis() - gT.startMs));
   reply32(0x96, gT.id, OK, gT.done);

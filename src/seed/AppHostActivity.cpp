@@ -9,6 +9,7 @@
 
 #include "activities/ActivityResult.h"
 #include "activities/util/KeyboardEntryActivity.h"
+#include "SeedFiles.h"
 #include <cmath>
 
 void AppHostActivity::onEnter() {
@@ -201,6 +202,7 @@ void AppHostActivity::loop() {
       break;
   }
 
+  if (seedfiles::takeChanged()) dispatch({STICKY_EV_FILES, 0, 0, 0, 0});  // the phone changed files
   deliverQueued();
   openKeyboardIfRequested();
   if (seedapps::redrawPending()) requestUpdate();

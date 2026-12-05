@@ -18,6 +18,9 @@
 #include <ctime>
 #include <string>
 
+#include <HalStorage.h>
+
+#include "SeedFiles.h"
 #include "fontIds.h"
 
 namespace seedapps {
@@ -250,6 +253,140 @@ int32_t apiTextResult(char* buf, uint32_t cap) {
   return static_cast<int32_t>(gTextResult.size());
 }
 
+// ---- files (sticky_api file_*), on the SD card ----
+
+// An app path: absolute, not hidden or protected. Returns 0 or a STICKY_FILE_E* code.
+int32_t appPath(const char* in, std::string& out) {
+  if (!in || !seedfiles::toPath(in, strlen(in), out)) return STICKY_FILE_ENOENT;
+  return seedfiles::isProtected(out) ? STICKY_FILE_EACCES : 0;
+}
+
+int32_t apiFileList(const char* dir, uint32_t index, char* name, uint32_t cap, uint32_t* info) {
+  std::string path;
+  if (const int32_t e = appPath(dir, path)) return e;
+  HalFile d = Storage.open(path.c_str());
+  if (!d || !d.isDirectory()) {
+    if (d) d.close();
+    return STICKY_FILE_ENOENT;
+  }
+  char entry[256];
+  uint32_t i = 0;
+  int32_t ret = 0;
+  for (HalFile f = d.openNextFile(); f; f = d.openNextFile()) {
+    const size_t len = f.getName(entry, sizeof entry);
+    if (len == 0 || seedfiles::isHiddenName(entry, len)) {
+      f.close();
+      continue;
+    }
+    if (i++ == index) {
+      if (info) *info = f.isDirectory() ? STICKY_FILE_DIR : static_cast<uint32_t>(f.size()) & ~STICKY_FILE_DIR;
+      if (name && cap) {
+        const size_t n = len < cap - 1 ? len : cap - 1;
+        memcpy(name, entry, n);
+        name[n] = '\0';
+      }
+      f.close();
+      ret = 1;
+      break;
+    }
+    f.close();
+  }
+  d.close();
+  return ret;
+}
+
+int32_t apiFileSize(const char* p) {
+  std::string path;
+  if (const int32_t e = appPath(p, path)) return e;
+  HalFile f = Storage.open(path.c_str());
+  if (!f || f.isDirectory()) {
+    if (f) f.close();
+    return STICKY_FILE_ENOENT;
+  }
+  const int32_t size = static_cast<int32_t>(f.size());
+  f.close();
+  return size;
+}
+
+int32_t apiFileRead(const char* p, uint32_t offset, void* buf, uint32_t len) {
+  std::string path;
+  if (const int32_t e = appPath(p, path)) return e;
+  if (!buf && len) return STICKY_FILE_EIO;
+  HalFile f = Storage.open(path.c_str());
+  if (!f || f.isDirectory()) {
+    if (f) f.close();
+    return STICKY_FILE_ENOENT;
+  }
+  int32_t ret = 0;
+  if (offset < f.size()) {
+    ret = f.seekSet(offset) ? f.read(buf, len) : -1;
+    if (ret < 0) ret = STICKY_FILE_EIO;
+  }
+  f.close();
+  return ret;
+}
+
+int32_t apiFileWrite(const char* p, const void* data, uint32_t len) {
+  std::string path;
+  if (const int32_t e = appPath(p, path)) return e;
+  if (path == "/" || (!data && len)) return STICKY_FILE_EIO;
+  if (!seedfiles::isDir(seedfiles::parentOf(path))) return STICKY_FILE_ENOENT;
+  if (seedfiles::isDir(path)) return STICKY_FILE_EEXIST;
+  const std::string tmp = path + ".part";
+  HalFile f = Storage.open(tmp.c_str(), O_RDWR | O_CREAT | O_TRUNC);
+  if (!f) return STICKY_FILE_EIO;
+  const bool wrote = len == 0 || f.write(data, len) == len;
+  const bool closed = f.close();
+  if (!wrote || !closed || !Storage.replaceFile(tmp.c_str(), path.c_str())) {
+    Storage.remove(tmp.c_str());
+    return STICKY_FILE_EIO;
+  }
+  seedfiles::afterBookChanged(path);
+  return 0;
+}
+
+int32_t apiFileRemove(const char* p) {
+  std::string path;
+  if (const int32_t e = appPath(p, path)) return e;
+  if (path == "/") return STICKY_FILE_EACCES;
+  HalFile f = Storage.open(path.c_str());
+  if (!f) return STICKY_FILE_ENOENT;
+  const bool dir = f.isDirectory();
+  bool empty = true;
+  if (dir) {
+    HalFile entry = f.openNextFile();
+    empty = !entry;
+    if (entry) entry.close();
+  }
+  f.close();
+  if (dir && !empty) return STICKY_FILE_EEXIST;
+  if (dir) return Storage.rmdir(path.c_str()) ? 0 : STICKY_FILE_EIO;
+  if (!Storage.remove(path.c_str())) return STICKY_FILE_EIO;
+  seedfiles::afterBookChanged(path);
+  return 0;
+}
+
+int32_t apiFileMkdir(const char* p) {
+  std::string path;
+  if (const int32_t e = appPath(p, path)) return e;
+  if (seedfiles::isDir(path)) return 0;
+  if (Storage.exists(path.c_str())) return STICKY_FILE_EEXIST;
+  return Storage.mkdir(path.c_str(), true) ? 0 : STICKY_FILE_EIO;
+}
+
+int32_t apiFileRename(const char* a, const char* b) {
+  std::string from, to;
+  if (const int32_t e = appPath(a, from)) return e;
+  if (const int32_t e = appPath(b, to)) return e;
+  if (from == "/" || to == "/") return STICKY_FILE_EACCES;
+  if (!Storage.exists(from.c_str())) return STICKY_FILE_ENOENT;
+  if (Storage.exists(to.c_str())) return STICKY_FILE_EEXIST;
+  if (!seedfiles::isDir(seedfiles::parentOf(to))) return STICKY_FILE_ENOENT;
+  const bool book = !seedfiles::isDir(from);
+  if (book) seedfiles::afterBookChanged(from);
+  return Storage.rename(from.c_str(), to.c_str()) ? 0 : STICKY_FILE_EIO;
+}
+
 sticky_api_t gApi = {
     STICKY_API_VERSION,
     sizeof(sticky_api_t),
@@ -272,6 +409,13 @@ sticky_api_t gApi = {
     STICKY_LANG_EN,
     apiTextInput,
     apiTextResult,
+    apiFileList,
+    apiFileSize,
+    apiFileRead,
+    apiFileWrite,
+    apiFileRemove,
+    apiFileMkdir,
+    apiFileRename,
 };
 
 // NVS namespace from the app name: "a_" + up to 13 alphanumeric characters.
