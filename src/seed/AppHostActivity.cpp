@@ -5,6 +5,10 @@
 #include <Logging.h>
 
 #include <algorithm>
+#include <string>
+
+#include "activities/ActivityResult.h"
+#include "activities/util/KeyboardEntryActivity.h"
 #include <cmath>
 
 void AppHostActivity::onEnter() {
@@ -126,6 +130,33 @@ void AppHostActivity::trackCircle() {
   }
 }
 
+void AppHostActivity::openKeyboardIfRequested() {
+  std::string title;
+  std::string initial;
+  uint32_t maxLen = 0;
+  int turns = 0;
+  if (!seedapps::takeTextRequest(title, initial, maxLen, turns)) return;
+  // The keyboard draws in the renderer's orientation and touch maps through it,
+  // so turning the orientation turns the whole keyboard toward the player.
+  const GfxRenderer::Orientation base = renderer.getOrientation();
+  {
+    RenderLock lock;  // not while the app's frame is being drawn
+    renderer.setOrientation(seedapps::turnedOrientation(base, turns));
+  }
+  startActivityForResult(
+      std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, title, initial, maxLen, InputType::Text),
+      [this, base](const ActivityResult& result) {
+        {
+          RenderLock lock;
+          renderer.setOrientation(base);
+        }
+        const bool entered = !result.isCancelled;
+        seedapps::setTextResult(entered ? std::get<KeyboardResult>(result.data).text : std::string());
+        dispatch({STICKY_EV_TEXT, 0, 0, entered ? 1u : 0u, 0});
+        firstRender = true;  // the keyboard covered the whole screen
+      });
+}
+
 void AppHostActivity::loop() {
   if (mappedInput.wasBackGesture()) {
     activityManager.goHome();
@@ -171,6 +202,7 @@ void AppHostActivity::loop() {
   }
 
   deliverQueued();
+  openKeyboardIfRequested();
   if (seedapps::redrawPending()) requestUpdate();
 }
 

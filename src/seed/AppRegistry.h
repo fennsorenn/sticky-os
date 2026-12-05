@@ -9,9 +9,10 @@
 
 #include <sticky_api.h>
 
-#include <cstdint>
+#include <GfxRenderer.h>
 
-class GfxRenderer;
+#include <cstdint>
+#include <string>
 
 namespace seedapps {
 
@@ -39,6 +40,13 @@ void endDraw();
 // Redraw requested by the app since the last take: 0 none, 1 fast, 2 full.
 bool redrawPending();
 int takeRedrawRequest();
+
+// On-screen keyboard requested by the app (text_input), taken once by AppHostActivity.
+bool takeTextRequest(std::string& title, std::string& initial, uint32_t& maxLen, int& turns);
+// The text the app reads with text_result.
+void setTextResult(const std::string& text);
+// base orientation turned by quarter turns clockwise.
+GfxRenderer::Orientation turnedOrientation(GfxRenderer::Orientation base, int turns);
 
 }  // namespace seedapps
 

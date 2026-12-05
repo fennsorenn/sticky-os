@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <cstring>
 #include <ctime>
+#include <string>
 
 #include "fontIds.h"
 
@@ -218,6 +219,37 @@ uint32_t apiTimeNow() {
   return t > 1600000000 ? static_cast<uint32_t>(t) : 0;
 }
 
+// ---- on-screen keyboard (opened by AppHostActivity) ----
+
+struct TextRequest {
+  bool pending = false;
+  std::string title;
+  std::string initial;
+  uint32_t maxLen = 0;
+  int turns = 0;
+};
+TextRequest gTextRequest;  // main loop only (app callbacks run there)
+std::string gTextResult;
+
+int32_t apiTextInput(const char* title, const char* initial, uint32_t maxLen, uint32_t quarterTurns) {
+  if (!gCurrent || gTextRequest.pending) return -1;
+  gTextRequest.pending = true;
+  gTextRequest.title = title ? title : "";
+  gTextRequest.initial = initial ? initial : "";
+  gTextRequest.maxLen = maxLen;
+  gTextRequest.turns = static_cast<int>(quarterTurns & 3);
+  return 0;
+}
+
+int32_t apiTextResult(char* buf, uint32_t cap) {
+  if (buf && cap) {
+    const size_t n = gTextResult.size() < cap - 1 ? gTextResult.size() : cap - 1;
+    memcpy(buf, gTextResult.data(), n);
+    buf[n] = '\0';
+  }
+  return static_cast<int32_t>(gTextResult.size());
+}
+
 sticky_api_t gApi = {
     STICKY_API_VERSION,
     sizeof(sticky_api_t),
@@ -238,6 +270,8 @@ sticky_api_t gApi = {
     apiKvSet,
     apiTimeNow,
     STICKY_LANG_EN,
+    apiTextInput,
+    apiTextResult,
 };
 
 // NVS namespace from the app name: "a_" + up to 13 alphanumeric characters.
@@ -300,6 +334,22 @@ bool loadSlot(const esp_partition_t* part, int slot) {
 }
 
 }  // namespace
+
+bool takeTextRequest(std::string& title, std::string& initial, uint32_t& maxLen, int& turns) {
+  if (!gTextRequest.pending) return false;
+  gTextRequest.pending = false;
+  title = std::move(gTextRequest.title);
+  initial = std::move(gTextRequest.initial);
+  maxLen = gTextRequest.maxLen;
+  turns = gTextRequest.turns;
+  return true;
+}
+
+void setTextResult(const std::string& text) { gTextResult = text; }
+
+GfxRenderer::Orientation turnedOrientation(GfxRenderer::Orientation base, int turns) {
+  return orientationForTurns(quarterTurns(base) + turns);
+}
 
 void loadAll(GfxRenderer& renderer) {
   gRenderer = &renderer;

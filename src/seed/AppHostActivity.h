@@ -40,6 +40,8 @@ class AppHostActivity final : public Activity {
     int rawCount = 0;
   } circle;
   void trackCircle();
+  // Opens the OS keyboard if the app asked for it (text_input), turned toward the player.
+  void openKeyboardIfRequested();
 
   void dispatch(const sticky_event_t& ev);
   void deliverQueued();
