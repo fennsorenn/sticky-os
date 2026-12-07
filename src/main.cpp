@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <driver/uart.h>
 #include <BlePageTurner.h>
 #include <BoardConfig.h>
 #include <Epub.h>
@@ -703,6 +704,32 @@ void enterDeepSleep(bool fromTimeout = false) {
   powerManager.startDeepSleep(gpio, wakeOnHeldButton);
 }
 
+#if defined(CROSSPOINT_SERIAL_TEST_HOOKS) && FREEINK_DEVICE_STICKY
+// Waits up to ms for a "CMD:WAKE" line from the CH343 bridge. That is UART0, where the
+// Sticky's logs go (ROM printf); logSerial is native USB CDC, unconnected on this board.
+static bool seedSerialWakeRequested(const unsigned long ms) {
+  const bool installed = uart_is_driver_installed(UART_NUM_0);
+  if (!installed && uart_driver_install(UART_NUM_0, 256, 0, 0, nullptr, 0) != ESP_OK) return false;
+  char line[16];
+  size_t n = 0;
+  bool wake = false;
+  const unsigned long start = millis();
+  while (!wake && millis() - start < ms) {
+    uint8_t c;
+    if (uart_read_bytes(UART_NUM_0, &c, 1, pdMS_TO_TICKS(20)) != 1) continue;
+    if (c == '\n' || c == '\r') {
+      line[n] = '\0';
+      wake = strcmp(line, "CMD:WAKE") == 0;
+      n = 0;
+    } else if (n < sizeof line - 1) {
+      line[n++] = static_cast<char>(c);
+    }
+  }
+  if (!installed) uart_driver_delete(UART_NUM_0);
+  return wake;
+}
+#endif
+
 void setupDisplayAndFonts(bool seamless = false) {
 #if !FREEINK_MCU_C3
   // C3 resolves its controller in HalGPIO::begin() before SPI claims the
@@ -902,6 +929,14 @@ void setup() {
       // Picco: plugging in USB pulses the wake line; power on, as stock does.
       if (!wakeHoldVerified && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP &&
           !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected())) {
+#if defined(CROSSPOINT_SERIAL_TEST_HOOKS) && FREEINK_DEVICE_STICKY
+        // A USB reset reads as this boot when the charger is idle (full battery): the Sticky
+        // infers USB from charging. devtools/wake.py's CMD:WAKE keeps it awake here too.
+        if (seedSerialWakeRequested(1500)) {
+          LOG_INF("MAIN", "CMD:WAKE over serial, staying awake");
+          break;
+        }
+#endif
         LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
         Storage.prepareForDeepSleep();
 #ifdef SEED_APPS
@@ -929,6 +964,14 @@ void setup() {
       // the device in a USB-replug boot loop (or sleep right after a flash).
       break;
 #else
+#if defined(CROSSPOINT_SERIAL_TEST_HOOKS) && FREEINK_DEVICE_STICKY
+      // seed dev builds: a reset over USB (RTS -> EN) looks like this boot. devtools/wake.py
+      // sends CMD:WAKE right after the reset; it boots on instead of sleeping.
+      if (seedSerialWakeRequested(1500)) {
+        LOG_INF("MAIN", "CMD:WAKE over serial, staying awake");
+        break;
+      }
+#endif
       Storage.prepareForDeepSleep();
 #ifdef SEED_APPS
       seedlive::rearmFromRecord();
