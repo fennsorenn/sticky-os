@@ -26,6 +26,7 @@
 #endif
 #ifdef SEED_APPS
 #include "seed/AppHostActivity.h"
+#include "seed/AppSwitcher.h"
 #include "seed/AppRegistry.h"
 #include "seed/SeedLive.h"
 #endif
@@ -639,6 +640,7 @@ static void enterLiveSleep() {
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
 #ifdef SEED_APPS
+  appswitch::rememberFront(activityManager.isReaderActivity());  // the next boot reopens it
   if (seedapps::liveInFront()) enterLiveSleep();  // does not return
 #endif
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
@@ -1043,6 +1045,8 @@ void setup() {
   // After settings (UI language) and fonts; before the first activity, so Home lists the apps.
   seedapps::loadAll(renderer);
   const seedapps::LoadedApp* seedRouteApp = nullptr;
+  int seedLastSlot = -1;
+  const appswitch::Front seedLastFront = appswitch::lastFront(&seedLastSlot);
   int64_t seedRouteTick = 0;
   bool seedBaseline = false;
   if (seedWake == seedlive::Wake::Glance || seedWake == seedlive::Wake::Action) {
@@ -1142,7 +1146,18 @@ void setup() {
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome();
-  } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
+  }
+#ifdef SEED_APPS
+  // seed: back to what was in front at the last sleep (Back held: Home, as for the reader).
+  else if (seedLastFront == appswitch::Front::App &&
+           !mappedInputManager.isPressed(MappedInputManager::Button::Back)) {
+    activityManager.replaceActivity(
+        std::make_unique<AppHostActivity>(renderer, mappedInputManager, seedapps::bySlot(seedLastSlot)));
+  } else if (seedLastFront == appswitch::Front::Home) {
+    activityManager.goHome(HomeMenuItem::NONE, needsWakeRefresh);
+  }
+#endif
+  else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
              mappedInputManager.isPressed(MappedInputManager::Button::Back) || APP_STATE.readerActivityLoadCount > 0) {
     // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
     // crashed (indicated by readerActivityLoadCount > 0)

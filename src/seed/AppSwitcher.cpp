@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <Logging.h>
+#include <Preferences.h>
 #include <esp_attr.h>
 
 #include <memory>
@@ -108,6 +109,33 @@ bool handleGesture(ActivityManager& manager, GfxRenderer& renderer, MappedInputM
     if (step < 0) target--;
   }
   return true;  // the swipe was the switcher's even when there was nothing to switch to
+}
+
+namespace {
+constexpr char kNs[] = "seedboot";
+constexpr char kKey[] = "front";
+constexpr uint8_t kHome = 0xFD;  // next to kReader / kNone; app entries are slot numbers
+}  // namespace
+
+void rememberFront(const bool readerOpen) {
+  const seedapps::LoadedApp* app = seedapps::current();
+  const uint8_t front = app ? static_cast<uint8_t>(app->slot) : readerOpen ? kReader : kHome;
+  Preferences p;
+  if (!p.begin(kNs, false)) return;
+  if (p.getUChar(kKey, kNone) != front) p.putUChar(kKey, front);  // live sleeps repeat: write on change only
+  p.end();
+}
+
+Front lastFront(int* slot) {
+  Preferences p;
+  if (!p.begin(kNs, true)) return Front::Unknown;
+  const uint8_t front = p.getUChar(kKey, kNone);
+  p.end();
+  if (front == kHome) return Front::Home;
+  if (front == kReader) return Front::Reader;
+  if (front == kNone || !appInSlot(front)) return Front::Unknown;
+  if (slot) *slot = front;
+  return Front::App;
 }
 
 }  // namespace appswitch
