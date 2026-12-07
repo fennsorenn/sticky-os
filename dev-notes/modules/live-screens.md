@@ -11,6 +11,11 @@ Decisions: `../sdk/dev-notes/plans/app-platform-v1.md` (D9-D11). Users: `../app-
 - `set_live` / `keep_awake`: state of the front app; cleared by `setCurrent` on app switch.
 - `beep`: freeink `Buzzer`, continuous tone; stopped by `seedapps::service()` in the main loop.
 - `climate`: freeink `EnvironmentSensor` (SHT40); refused inside `on_draw`.
+- `asleep`: returns the lock overlay flag `gLockOverlay` (1 while the frame is the sleep
+  frame or a glance-wake redraw of it).
+- `seedapps::drawFrame(renderer)`: `beginDraw`, then the app's `on_draw` (or a clear),
+  `endDraw`, then the lock mark in the bottom 50 px if the overlay is on. Used by
+  `AppHostActivity`'s render and by `enterLiveSleep`.
 - `set_alarm`: 8 per app, NVS namespace `"seedalarm"`, key = the app's kv namespace.
   `fireDueAlarms` marks due alarms pending; `AppHostActivity` delivers `STICKY_EV_ALARM`.
 
@@ -24,8 +29,9 @@ Decisions: `../sdk/dev-notes/plans/app-platform-v1.md` (D9-D11). Users: `../app-
 ## `src/main.cpp`
 
 - Sleep: `enterDeepSleep()` diverts to `enterLiveSleep()` when a live app is in front:
-  saves app state, writes the frame to `/.crosspoint/seed_live_frame.bin`, no sleep screen,
-  timer armed. Normal sleep also arms the timer for app alarms.
+  saves app state; for a non-glance sleep it sets the lock overlay, redraws with
+  `drawFrame`, does a FAST_REFRESH, then writes the frame to
+  `/.crosspoint/seed_live_frame.bin`; no sleep screen, timer armed. Normal sleep also arms the timer for app alarms.
 - Boot: seed wakes are splashless and skip `APP_STATE` writes. Glance/Action wakes restore
   the frame file into display RAM (`renderer.cleanupGrayscaleWithFrameBuffer`) so the first
   app frame is a fast refresh. A timer wake with nothing due sleeps again. Glance/Timer
