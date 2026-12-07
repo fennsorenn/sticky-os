@@ -20,6 +20,8 @@
 
 #include <Buzzer.h>
 #include <EnvironmentSensor.h>
+#include <HalTiltSensor.h>
+#include <esp_random.h>
 #include <HalStorage.h>
 #include <sys/time.h>
 
@@ -511,6 +513,55 @@ int32_t apiSetAlarm(uint32_t id, uint32_t when) {
 bool gLockOverlay = false;
 uint32_t apiAsleep() { return gLockOverlay ? 1u : 0u; }
 
+// True random while the radio runs (BLE is on whenever the device is awake for input).
+uint32_t apiRandom() { return esp_random(); }
+
+// Motion: the app in front holds the IMU on (HalTiltSensor::setAppHold); clearFrontState
+// lets it go. Shake detection polls in takeShake() from AppHostActivity's loop.
+bool gMotion = false;
+uint32_t gMotionPollMs = 0, gShakeStartMs = 0, gShakeLastMs = 0;
+int gShakeHits = 0;
+constexpr uint32_t kMotionPollMs = 40;     // 25 Hz
+constexpr float kShakeDeviationG = 0.6f;   // |a| this far from 1 g counts as a jolt
+constexpr int kShakeHits = 3;              // jolts within kShakeWindowMs make a shake
+constexpr uint32_t kShakeWindowMs = 600;
+constexpr uint32_t kShakeCooldownMs = 1000;
+
+// Sensor axes to the app's screen axes (x right, y down, z out of the screen).
+// Mounting not verified on hardware yet: check with the "motion on" log line.
+void toScreenAxes(const float ax, const float ay, const float az, float& sx, float& sy, float& sz) {
+  sx = ax;
+  sy = ay;
+  sz = az;
+}
+
+int32_t apiSetMotion(const uint32_t on) {
+  if (!gCurrent) return -1;
+  if (!on) {
+    if (gMotion) halTiltSensor.setAppHold(false);
+    gMotion = false;
+    return 0;
+  }
+  if (!halTiltSensor.isAvailable()) return -1;
+  halTiltSensor.setAppHold(true);
+  gMotion = true;
+  gShakeHits = 0;
+  float ax = 0, ay = 0, az = 0;
+  if (halTiltSensor.readAccel(ax, ay, az)) LOG_INF("APPS", "motion on, sensor %.2f %.2f %.2f g", ax, ay, az);
+  return 0;
+}
+
+int32_t apiAccel(int32_t* xMg, int32_t* yMg, int32_t* zMg) {
+  if (gDrawing || !gCurrent || !gMotion) return -1;  // I2C: not on the render task
+  float ax = 0, ay = 0, az = 0, sx = 0, sy = 0, sz = 0;
+  if (!halTiltSensor.readAccel(ax, ay, az)) return -1;
+  toScreenAxes(ax, ay, az, sx, sy, sz);
+  if (xMg) *xMg = static_cast<int32_t>(lroundf(sx * 1000.0f));
+  if (yMg) *yMg = static_cast<int32_t>(lroundf(sy * 1000.0f));
+  if (zMg) *zMg = static_cast<int32_t>(lroundf(sz * 1000.0f));
+  return 0;
+}
+
 sticky_api_t gApi = {
     STICKY_API_VERSION,
     sizeof(sticky_api_t),
@@ -548,6 +599,9 @@ sticky_api_t gApi = {
     apiClimate,
     apiSetAlarm,
     apiAsleep,
+    apiRandom,
+    apiSetMotion,
+    apiAccel,
 };
 
 // sticky_app_t.icon (rows top down, MSB left, 1 = ink) to drawIcon's layout: drawIcon plots
@@ -687,6 +741,27 @@ void clearFrontState() {
   gTickDueMs = 0;
   gLive = false;
   gKeepAwake = false;
+  if (gMotion) halTiltSensor.setAppHold(false);
+  gMotion = false;
+}
+
+bool takeShake() {
+  if (!gCurrent || !gMotion) return false;
+  const uint32_t now = millis();
+  if (now - gMotionPollMs < kMotionPollMs) return false;
+  gMotionPollMs = now;
+  float ax = 0, ay = 0, az = 0;
+  if (!halTiltSensor.readAccel(ax, ay, az)) return false;
+  if (gShakeLastMs && now - gShakeLastMs < kShakeCooldownMs) return false;
+  if (fabsf(sqrtf(ax * ax + ay * ay + az * az) - 1.0f) < kShakeDeviationG) return false;
+  if (gShakeHits == 0 || now - gShakeStartMs > kShakeWindowMs) {
+    gShakeStartMs = now;
+    gShakeHits = 0;
+  }
+  if (++gShakeHits < kShakeHits) return false;
+  gShakeHits = 0;
+  gShakeLastMs = now;
+  return true;
 }
 bool liveInFront() { return gCurrent && gLive; }
 bool keepAwake() { return gCurrent && gKeepAwake; }

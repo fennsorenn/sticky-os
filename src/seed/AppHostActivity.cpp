@@ -177,6 +177,7 @@ void AppHostActivity::loop() {
   if (mappedInput.wasPressed(B::Up)) dispatch({STICKY_EV_BUTTON, 0, 0, STICKY_BTN_UP});
   if (mappedInput.wasPressed(B::Down)) dispatch({STICKY_EV_BUTTON, 0, 0, STICKY_BTN_DOWN});
   if (mappedInput.wasPressed(B::Confirm)) dispatch({STICKY_EV_BUTTON, 0, 0, STICKY_BTN_ACTION});
+  if (seedapps::takeShake()) dispatch({STICKY_EV_SHAKE, 0, 0, 0});
 
   int x = 0;
   int y = 0;

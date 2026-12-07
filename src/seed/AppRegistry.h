@@ -50,6 +50,7 @@ int takeRedrawRequest();
 void clearFrontState();
 bool liveInFront();     // the app in front asked for a live screen
 bool keepAwake();       // the app in front holds the device awake
+bool takeShake();       // main loop: true once per shake while the app in front asked for motion
 int64_t tickDueMs();    // wall-clock ms of its pending tick, 0 = none
 void restoreTick(int64_t dueMs);  // after a wake from live sleep, before on_resume
 bool takeTick();        // true once when the pending tick is due
