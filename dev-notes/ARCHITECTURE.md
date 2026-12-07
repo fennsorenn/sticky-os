@@ -19,8 +19,8 @@ build time.
 | `../sdk` | Shared host<->app interface: C function table `sticky_api_t`, app entry point, linker/build helpers |
 | `../app-mtg` | MTG life counter app (2-5 players) |
 | `../app-notes` | Markdown notes viewer (`/Notes/*.md` on SD, tick task items) |
-| `../app-clock` | Clock with timer, stopwatch, alarm; apps slot 3 (planned) |
-| `../app-thermo` | Temperature, humidity, time; apps slot 4 (planned) |
+| `../app-clock` | Clock with timer, stopwatch, alarm; apps slot 3 (implemented, untested on hardware) |
+| `../app-thermo` | Temperature, humidity, time; apps slot 4 (implemented, untested on hardware) |
 | `../companion` | Phone companion: Web Bluetooth pages (file explorer, notes sync); public, GitHub `fennsorenn/sticky-companion`, served via GitHub Pages |
 
 ## Modules
@@ -35,7 +35,7 @@ build time.
 | Wi-Fi file page (`/app`) | implemented, untested on device | Branch `feature/wifi-files-page` (from `feature/app-files`). Companion-style file manager served by `CrossPointWebServer` at `/app`, embedded in firmware; needed because the https companion cannot iframe/fetch the http server. See [modules/wifi-files-page.md](modules/wifi-files-page.md). |
 | App text rotation (`STICKY_TEXT_ROT*`) | implemented | Branch `feature/app-text-rotation` (on top of `feature/own-update-source`). `apiDrawText` in `src/seed/AppRegistry.cpp`; no renderer changes. See [modules/app-text-rotation.md](modules/app-text-rotation.md). |
 | App manager / home screen | implemented (`feature/app-host`) | `AppRegistry` loads apps from the 16 apps-partition slots at boot; each app is an entry on Home after Library and runs in `AppHostActivity`. |
-| Host side of the live-screen/alarm API | WIP | Branch `feature/clock-host`. `AppRegistry` implements `utc_offset`, `set_tick`, `set_live`, `keep_awake`, `beep`, `climate`, `set_alarm` (Buzzer + EnvironmentSensor libs from freeink-sdk); alarms stored in NVS. `AppHostActivity` delivers `STICKY_EV_TICK`/`STICKY_EV_ALARM`. `main.cpp`: live sleep path (keeps the app frame instead of the sleep screen, saves the frame to SD so the wake can restore the display's differential baseline, arms an ESP timer wake for the next tick/alarm) and a boot route back into the app after a timer or Action wake. API and decisions: `../sdk/dev-notes/plans/app-platform-v1.md` (D9-D11). |
+| Host side of the live-screen/alarm API | implemented, untested on hardware | Branch `feature/clock-host`. Details: [modules/live-screens.md](modules/live-screens.md). `AppRegistry` implements `utc_offset`, `set_tick`, `set_live`, `keep_awake`, `beep`, `climate`, `set_alarm` (Buzzer + EnvironmentSensor libs from freeink-sdk); alarms stored in NVS. `AppHostActivity` delivers `STICKY_EV_TICK`/`STICKY_EV_ALARM`. `main.cpp`: live sleep path (keeps the app frame instead of the sleep screen, saves the frame to SD so the wake can restore the display's differential baseline, arms an ESP timer wake for the next tick/alarm) and a boot route back into the app after a timer or Action wake. API and decisions: `../sdk/dev-notes/plans/app-platform-v1.md` (D9-D11). |
 | Sticky SD card init | WIP (investigation) | See below. |
 
 ### Sticky SD card init (investigation)
