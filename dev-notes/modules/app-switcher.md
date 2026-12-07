@@ -38,6 +38,23 @@ boots; the gestures still need a hardware test.
 - Bottom-edge swipe up still goes Home (`wasHomeGesture` -> `wasBottomEdgeUpSwipe`).
 - Left-edge swipe right (back gesture) also leaves apps.
 
+## Boot routing to the last front screen
+
+Status: implemented, untested on hardware (branch `feature/boot-last-front`, on top of
+`feature/motion-host`). Builds and boots; the routing still needs a hands-on test.
+
+- Problem fixed: after resets, or after a live app's sleep, the device woke into the
+  reader because of a stale `APP_STATE.lastSleepFromReader`.
+- `appswitch::rememberFront(readerOpen)` is called at the top of `enterDeepSleep`
+  (`src/main.cpp`), so live sleep is covered too. It stores in NVS (namespace
+  `"seedboot"`, key `"front"`) what was in front: an app (its slot), the reader (`0xFE`)
+  or Home/another screen (`0xFD`). Writes only on change.
+- On boot, `appswitch::lastFront()` routes after the panic, seed-route and silent-reboot
+  branches:
+  - App -> `AppHostActivity` for that slot (unless Back is held);
+  - Home -> `goHome`;
+  - Reader/Unknown -> the old reader logic.
+
 ## Extending
 
 - To make another activity a switch source, override `allowsAppSwitch()` to return true.

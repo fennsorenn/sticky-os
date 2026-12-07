@@ -21,6 +21,7 @@ build time.
 | `../app-notes` | Markdown notes viewer (`/Notes/*.md` on SD, tick task items) |
 | `../app-clock` | Clock with timer, stopwatch, alarm; apps slot 3 (implemented, untested on hardware) |
 | `../app-thermo` | Temperature, humidity, time; apps slot 4 (implemented, untested on hardware) |
+| `../app-dice` | Dice roller (roll by button, Action or shake); apps slot 0 (implemented, shake untested on hardware) |
 | `../companion` | Phone companion: Web Bluetooth pages (file explorer, notes sync); public, GitHub `fennsorenn/sticky-companion`, served via GitHub Pages |
 
 ## Modules
@@ -39,6 +40,8 @@ build time.
 | Sleep frame flag / lock mark (`asleep`) | implemented | `AppRegistry`: the lock overlay flag (`gLockOverlay`) is exposed to apps as `asleep`; `seedapps::drawFrame` draws an app frame plus the lock mark. `enterLiveSleep` uses it. See [modules/live-screens.md](modules/live-screens.md). |
 | Home app icons | implemented | Branch `feature/app-icons`. Loaded apps' 32x32 icons (`sticky_app_t.icon`, API v2) on Home via `UIIcon::SeedApp + i`; Lyra theme draws them, other themes show the Blocks placeholder. Static RAM +~1 KB. See [modules/app-icons.md](modules/app-icons.md). |
 | Quick app switching (`appswitch`) | implemented, untested on hardware | Branch `feature/app-switcher`, under `SEED_APPS`. `src/seed/AppSwitcher.cpp` keeps an RTC-memory recent list (apps + reader); sideways swipe from the bottom 40 px steps through it, handled in `ActivityManager::loop`. See [modules/app-switcher.md](modules/app-switcher.md). |
+| Host side of the motion API (`random`, `set_motion`, `accel`, shake) | implemented, untested on hardware | Branch `feature/motion-host`. `HalTiltSensor` app hold + `readAccel`; `AppRegistry` `apiRandom`/`apiSetMotion`/`apiAccel`/`takeShake`; `AppHostActivity` sends `STICKY_EV_SHAKE`. Sensor-to-screen axis mapping not verified. See [modules/motion.md](modules/motion.md). |
+| Boot routing to the last front screen | implemented, untested on hardware | Branch `feature/boot-last-front` (on `feature/motion-host`). `appswitch::rememberFront`/`lastFront` (NVS) decide whether boot reopens an app, Home or the reader; replaces the stale `APP_STATE.lastSleepFromReader` routing. See [modules/app-switcher.md](modules/app-switcher.md). |
 | Sticky SD card init | WIP (investigation) | See below. |
 
 ### Sticky SD card init (investigation)
