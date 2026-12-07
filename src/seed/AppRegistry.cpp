@@ -18,7 +18,10 @@
 #include <ctime>
 #include <string>
 
+#include <Buzzer.h>
+#include <EnvironmentSensor.h>
 #include <HalStorage.h>
+#include <sys/time.h>
 
 #include "SeedFiles.h"
 #include "fontIds.h"
@@ -57,6 +60,12 @@ int gCount = 0;
 const LoadedApp* gCurrent = nullptr;
 bool gDrawing = false;
 std::atomic<int> gRedraw{0};
+
+int64_t nowMs() {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  return static_cast<int64_t>(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
+}
 
 const char* appName() { return gCurrent && gCurrent->app->name ? gCurrent->app->name : "?"; }
 
@@ -387,6 +396,118 @@ int32_t apiFileRename(const char* a, const char* b) {
   return Storage.rename(from.c_str(), to.c_str()) ? 0 : STICKY_FILE_EIO;
 }
 
+// ---- time, live screens, buzzer, climate, alarms ----
+
+int64_t daysFromCivil(int64_t y, int64_t m, int64_t d) {
+  y -= m <= 2;
+  const int64_t era = (y >= 0 ? y : y - 399) / 400;
+  const int64_t yoe = y - era * 400;
+  const int64_t doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  const int64_t doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+  return era * 146097 + doe - 719468;
+}
+
+int32_t apiUtcOffset(uint32_t t) {
+  const time_t tt = static_cast<time_t>(t);
+  struct tm lt;
+  if (!localtime_r(&tt, &lt)) return 0;
+  const int64_t asUtc = daysFromCivil(lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday) * 86400 + lt.tm_hour * 3600 +
+                        lt.tm_min * 60 + lt.tm_sec;
+  return static_cast<int32_t>(asUtc - static_cast<int64_t>(t));
+}
+
+// Front-app state; reset when the app leaves the front (clearFrontState).
+int64_t gTickDueMs = 0;  // wall clock, so it survives deep sleep (see SeedLive)
+bool gLive = false;
+bool gKeepAwake = false;
+
+void apiSetTick(uint32_t ms) {
+  if (!gCurrent) return;
+  gTickDueMs = ms ? nowMs() + ms : 0;
+}
+void apiSetLive(uint32_t on) {
+  if (gCurrent) gLive = on != 0;
+}
+void apiKeepAwake(uint32_t on) {
+  if (gCurrent) gKeepAwake = on != 0;
+}
+
+freeink::Buzzer gBuzzer;
+bool gBuzzerTried = false;
+uint32_t gBeepStopAt = 0;  // millis; 0 = no tone playing
+
+int32_t apiBeep(uint32_t freq, uint32_t ms) {
+  if (!gBuzzerTried) {
+    gBuzzerTried = true;
+    if (!gBuzzer.begin()) LOG_INF("APPS", "no buzzer");
+  }
+  if (!gBuzzer.present()) return -1;
+  if (freq == 0 || ms == 0) {
+    gBuzzer.noTone();
+    gBeepStopAt = 0;
+    return 0;
+  }
+  gBuzzer.tone(freq, 0);  // continuous; service() stops it
+  gBeepStopAt = millis() + ms;
+  if (gBeepStopAt == 0) gBeepStopAt = 1;
+  return 0;
+}
+
+freeink::EnvironmentSensor gEnv;
+bool gEnvTried = false;
+
+int32_t apiClimate(int32_t* centiC, int32_t* centiRh) {
+  if (gDrawing) return -1;  // I2C, slow: not on the render task
+  if (!gEnvTried) {
+    gEnvTried = true;
+    if (!gEnv.begin()) LOG_INF("APPS", "no climate sensor");
+  }
+  float c = 0, rh = 0;
+  if (!gEnv.present() || !gEnv.read(c, rh)) return -1;
+  if (centiC) *centiC = static_cast<int32_t>(lroundf(c * 100.0f));
+  if (centiRh) *centiRh = static_cast<int32_t>(lroundf(rh * 100.0f));
+  return 0;
+}
+
+// Alarms: per loaded app, persisted in NVS (namespace "seedalarm", key = app's kv namespace).
+uint32_t gAlarms[kMaxApps][STICKY_ALARMS] = {};
+uint32_t gPendingAlarms[kMaxApps] = {};  // fired, not yet delivered: bit per id
+
+int indexOf(const LoadedApp* a) { return a ? static_cast<int>(a - gApps) : -1; }
+
+void saveAlarms(int i) {
+  Preferences p;
+  if (!p.begin("seedalarm", false)) return;
+  bool any = false;
+  for (uint32_t id = 0; id < STICKY_ALARMS; id++) any |= gAlarms[i][id] != 0;
+  if (any) {
+    p.putBytes(gApps[i].kvNamespace, gAlarms[i], sizeof gAlarms[i]);
+  } else if (p.isKey(gApps[i].kvNamespace)) {
+    p.remove(gApps[i].kvNamespace);
+  }
+  p.end();
+}
+
+void loadAlarms(int i) {
+  Preferences p;
+  if (!p.begin("seedalarm", true)) return;
+  if (p.isKey(gApps[i].kvNamespace) && p.getBytesLength(gApps[i].kvNamespace) == sizeof gAlarms[i]) {
+    p.getBytes(gApps[i].kvNamespace, gAlarms[i], sizeof gAlarms[i]);
+  }
+  p.end();
+}
+
+int32_t apiSetAlarm(uint32_t id, uint32_t when) {
+  const int i = indexOf(gCurrent);
+  if (i < 0 || id >= STICKY_ALARMS) return -1;
+  if (gAlarms[i][id] == when) return 0;
+  gAlarms[i][id] = when;
+  gPendingAlarms[i] &= ~(1u << id);
+  saveAlarms(i);
+  LOG_INF("APPS", "[%s] alarm %lu at %lu", appName(), (unsigned long)id, (unsigned long)when);
+  return 0;
+}
+
 sticky_api_t gApi = {
     STICKY_API_VERSION,
     sizeof(sticky_api_t),
@@ -416,6 +537,13 @@ sticky_api_t gApi = {
     apiFileRemove,
     apiFileMkdir,
     apiFileRename,
+    apiUtcOffset,
+    apiSetTick,
+    apiSetLive,
+    apiKeepAwake,
+    apiBeep,
+    apiClimate,
+    apiSetAlarm,
 };
 
 // NVS namespace from the app name: "a_" + up to 13 alphanumeric characters.
@@ -473,6 +601,7 @@ bool loadSlot(const esp_partition_t* part, int slot) {
   }
   LOG_INF("APPS", "slot %d: '%s' loaded (%lu B) in %lu us", slot, app->name, (unsigned long)hdr.elfSize,
           (unsigned long)(micros() - t0));
+  loadAlarms(gCount);
   gCount++;
   return true;
 }
@@ -524,7 +653,85 @@ void saveAll() {
   gCurrent = prev;
 }
 
-void setCurrent(const LoadedApp* app) { gCurrent = app; }
+void setCurrent(const LoadedApp* app) {
+  if (app != gCurrent) clearFrontState();
+  gCurrent = app;
+}
+
+void clearFrontState() {
+  gTickDueMs = 0;
+  gLive = false;
+  gKeepAwake = false;
+}
+bool liveInFront() { return gCurrent && gLive; }
+bool keepAwake() { return gCurrent && gKeepAwake; }
+int64_t tickDueMs() { return gCurrent ? gTickDueMs : 0; }
+void restoreTick(int64_t dueMs) { gTickDueMs = dueMs; }
+bool takeTick() {
+  if (!gCurrent || gTickDueMs == 0 || nowMs() < gTickDueMs) return false;
+  gTickDueMs = 0;
+  return true;
+}
+int64_t wallMs() { return nowMs(); }
+
+void service() {
+  if (gBeepStopAt && static_cast<int32_t>(millis() - gBeepStopAt) >= 0) {
+    gBuzzer.noTone();
+    gBeepStopAt = 0;
+  }
+}
+void silence() {
+  if (gBeepStopAt) gBuzzer.noTone();
+  gBeepStopAt = 0;
+}
+
+uint32_t nextAlarm(const LoadedApp** owner) {
+  uint32_t best = 0;
+  if (owner) *owner = nullptr;
+  for (int i = 0; i < gCount; i++) {
+    for (uint32_t id = 0; id < STICKY_ALARMS; id++) {
+      const uint32_t t = gAlarms[i][id];
+      if (t && (!best || t < best)) {
+        best = t;
+        if (owner) *owner = &gApps[i];
+      }
+    }
+  }
+  return best;
+}
+
+const LoadedApp* fireDueAlarms(uint32_t now) {
+  const LoadedApp* owner = nullptr;
+  for (int i = 0; i < gCount; i++) {
+    bool changed = false;
+    for (uint32_t id = 0; id < STICKY_ALARMS; id++) {
+      if (gAlarms[i][id] && gAlarms[i][id] <= now) {
+        gAlarms[i][id] = 0;
+        gPendingAlarms[i] |= 1u << id;
+        changed = true;
+        LOG_INF("APPS", "alarm %lu of '%s' due", (unsigned long)id, gApps[i].app->name);
+      }
+    }
+    if (changed) saveAlarms(i);
+    if (gPendingAlarms[i] && !owner) owner = &gApps[i];
+  }
+  return owner;
+}
+
+int takePendingAlarm(const LoadedApp* app) {
+  const int i = indexOf(app);
+  if (i < 0 || !gPendingAlarms[i]) return -1;
+  const int id = __builtin_ctz(gPendingAlarms[i]);
+  gPendingAlarms[i] &= ~(1u << id);
+  return id;
+}
+
+const LoadedApp* bySlot(int slot) {
+  for (int i = 0; i < gCount; i++) {
+    if (gApps[i].slot == slot) return &gApps[i];
+  }
+  return nullptr;
+}
 const LoadedApp* current() { return gCurrent; }
 void beginDraw() { gDrawing = true; }
 void endDraw() { gDrawing = false; }

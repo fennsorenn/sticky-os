@@ -10,7 +10,11 @@
 #include "activities/ActivityResult.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "SeedFiles.h"
+#include "SeedLive.h"
 #include <cmath>
+
+uint32_t AppHostActivity::framesShown = 0;
+bool AppHostActivity::busy = false;
 
 void AppHostActivity::onEnter() {
   Activity::onEnter();
@@ -18,6 +22,8 @@ void AppHostActivity::onEnter() {
   {
     RenderLock lock;
     seedapps::setCurrent(app);
+    if (restoreTickMs) seedapps::restoreTick(restoreTickMs);
+    restoreTickMs = 0;
     if (app->app->on_resume) app->app->on_resume();
   }
   firstRender = true;
@@ -203,9 +209,17 @@ void AppHostActivity::loop() {
   }
 
   if (seedfiles::takeChanged()) dispatch({STICKY_EV_FILES, 0, 0, 0, 0});  // the phone changed files
+  for (int id = seedapps::takePendingAlarm(app); id >= 0; id = seedapps::takePendingAlarm(app)) {
+    dispatch({STICKY_EV_ALARM, 0, 0, static_cast<uint32_t>(id), 0});
+  }
+  if (seedapps::takeTick()) {
+    dispatch({STICKY_EV_TICK, 0, 0, 0, 0});
+    seedlive::noteTickDelivered();
+  }
   deliverQueued();
   openKeyboardIfRequested();
   if (seedapps::redrawPending()) requestUpdate();
+  busy = queueCount > 0 || seedapps::redrawPending();
 }
 
 void AppHostActivity::render(RenderLock&&) {
@@ -219,10 +233,12 @@ void AppHostActivity::render(RenderLock&&) {
   }
   seedapps::endDraw();
   const uint32_t t1 = millis();
-  const bool half = firstRender || mode == 2;
+  const bool half = (firstRender && !baselineRestored) || mode == 2;
+  baselineRestored = false;
   // "Full" uses the half refresh: it clears ghosting at a third of the full waveform's time.
   renderer.displayBuffer(half ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstRender = false;
+  framesShown++;
   LOG_INF("APPS", "render %dx%d: draw %lu ms, %s refresh %lu ms", renderer.getScreenWidth(),
           renderer.getScreenHeight(), (unsigned long)(t1 - t0), half ? "half" : "fast",
           (unsigned long)(millis() - t1));

@@ -12,6 +12,10 @@
 class AppHostActivity final : public Activity {
   const seedapps::LoadedApp* app;
   bool firstRender = true;
+  // After a wake from live sleep: the tick to hand back, and whether the display's
+  // differential baseline was restored (then the first frame can be a fast refresh).
+  int64_t restoreTickMs = 0;
+  bool baselineRestored = false;
 
   // Input is queued and handed to the app only when the render lock is free, so the main
   // loop never waits out an e-ink refresh (it also samples the buttons; a click during
@@ -47,8 +51,17 @@ class AppHostActivity final : public Activity {
   void deliverQueued();
 
  public:
-  AppHostActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const seedapps::LoadedApp* app)
-      : Activity("App", renderer, mappedInput), app(app) {}
+  AppHostActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const seedapps::LoadedApp* app,
+                  int64_t restoreTickMs = 0, bool baselineRestored = false)
+      : Activity("App", renderer, mappedInput),
+        app(app),
+        restoreTickMs(restoreTickMs),
+        baselineRestored(baselineRestored) {}
+  // Frames shown since boot, and whether input is waiting: main.cpp ends a glance wake
+  // once a frame is shown and nothing is pending.
+  static uint32_t framesShown;
+  static bool busy;
+  bool preventAutoSleep() override { return seedapps::keepAwake(); }
   void onEnter() override;
   void onExit() override;
   void loop() override;

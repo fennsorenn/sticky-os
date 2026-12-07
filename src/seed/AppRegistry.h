@@ -41,6 +41,27 @@ void endDraw();
 bool redrawPending();
 int takeRedrawRequest();
 
+// ---- live screens, ticks, alarms (sticky_api set_tick/set_live/keep_awake/set_alarm) ----
+// State of the app in front; setCurrent() to another app clears it.
+void clearFrontState();
+bool liveInFront();     // the app in front asked for a live screen
+bool keepAwake();       // the app in front holds the device awake
+int64_t tickDueMs();    // wall-clock ms of its pending tick, 0 = none
+void restoreTick(int64_t dueMs);  // after a wake from live sleep, before on_resume
+bool takeTick();        // true once when the pending tick is due
+int64_t wallMs();       // wall clock in ms (survives deep sleep)
+// Main loop: stops a beep whose time is up. silence() stops it now.
+void service();
+void silence();
+// Earliest alarm of any app (unix seconds), 0 = none; *owner = its app.
+uint32_t nextAlarm(const LoadedApp** owner = nullptr);
+// Marks every alarm due at `now` as pending (and forgets it); returns an app with a
+// pending alarm, or nullptr. Main loop only.
+const LoadedApp* fireDueAlarms(uint32_t now);
+// The next pending alarm id of this app, or -1. AppHostActivity delivers it.
+int takePendingAlarm(const LoadedApp* app);
+const LoadedApp* bySlot(int slot);
+
 // On-screen keyboard requested by the app (text_input), taken once by AppHostActivity.
 bool takeTextRequest(std::string& title, std::string& initial, uint32_t& maxLen, int& turns);
 // The text the app reads with text_result.
