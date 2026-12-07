@@ -37,7 +37,7 @@ book), 4 I/O error, 5 busy, 6 cancelled, 7 bad request.
 | `0x15` GET `[id][path]` | `0x9B [id][st][u32 size]`, `0x97 [u32 offset][bytes]`..., `0x98 [id][st][u32 crc32]` |
 | `0x16` ACK `[u32 received]` | download flow control (device keeps at most 16 KB beyond it in flight) |
 | `0x17` CANCEL | running transfer ends with status 6 |
-| `0x18` WIFI `[id]` | `0x99 [id][st][ip as text]`: joins saved Wi-Fi, opens the web file manager |
+| `0x18` WIFI `[id]` | `0x99 [id][st][ip as text]`: joins saved Wi-Fi, opens the web file manager; the companion then opens `http://<ip>/app` ([wifi-files-page.md](wifi-files-page.md)) |
 
 Note: upload DATA/END are `0x1A`/`0x1B`, not the spike's `0x03`/`0x04` that the plan
 originally named.
