@@ -232,6 +232,7 @@ void AppHostActivity::render(RenderLock&&) {
     renderer.clearScreen(0xFF);
   }
   seedapps::endDraw();
+  if (seedapps::lockOverlay()) seedapps::drawLock(renderer);  // live sleep between glances
   const uint32_t t1 = millis();
   const bool half = (firstRender && !baselineRestored) || mode == 2;
   baselineRestored = false;

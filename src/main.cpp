@@ -610,6 +610,9 @@ static void enterLiveSleep() {
     RenderLock lock;  // also waits out a frame being drawn
     seedapps::silence();
     seedapps::saveAll();
+    // The lock mark: the panel looks awake, but needs Action. Glance frames already have it.
+    seedapps::drawLock(renderer);
+    if (!seedGlance) renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     HalFile file;
     if (Storage.openFileForWrite("SLP", seedlive::kFrameFile, file)) {
       file.write(renderer.getFrameBuffer(), renderer.getBufferSize());
@@ -1043,6 +1046,7 @@ void setup() {
     seedRouteTick = seedlive::liveTickDueMs();
     seedGlance = seedWake == seedlive::Wake::Glance;
   }
+  seedapps::setLockOverlay(seedGlance);
   // An alarm about to ring (the timer woke us a little early) opens its app; the loop fires it.
   const seedapps::LoadedApp* alarmApp = nullptr;
   const uint32_t alarmAt = seedapps::nextAlarm(&alarmApp);
@@ -1341,10 +1345,17 @@ void loop() {
         LOG_INF("MAIN", "alarm: opening '%s'", owner->app->name);
         activityManager.replaceActivity(std::make_unique<AppHostActivity>(renderer, mappedInputManager, owner));
       }
-      if (owner) seedGlance = false;
+      if (owner) {
+        seedGlance = false;
+        seedapps::setLockOverlay(false);
+      }
     }
   }
-  if (userInput) seedGlance = false;
+  if (userInput && seedGlance) {
+    seedGlance = false;
+    seedapps::setLockOverlay(false);
+    if (seedapps::current()) seedapps::requestRedrawFromHost();  // redraw without the lock
+  }
 #ifdef SEED_BLE
   if (seedBleDeferred && !seedGlance && userInput) {
     seedBleDeferred = false;

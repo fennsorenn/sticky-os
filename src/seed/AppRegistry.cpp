@@ -726,6 +726,25 @@ int takePendingAlarm(const LoadedApp* app) {
   return id;
 }
 
+bool gLockOverlay = false;
+void setLockOverlay(bool on) { gLockOverlay = on; }
+bool lockOverlay() { return gLockOverlay; }
+void requestRedrawFromHost() { apiRequestRedraw(STICKY_REDRAW_FAST); }
+
+// Padlock at the bottom centre on a white patch, so it reads over any app frame.
+void drawLock(GfxRenderer& r) {
+  const int w = r.getScreenWidth(), h = r.getScreenHeight();
+  const int bw = 26, bh = 20, sw = 18, sh = 14, t = 4;  // body, shackle, stroke
+  const int x = (w - bw) / 2, y = h - 10 - bh;          // body top-left
+  r.fillRect(x - 8, y - sh - 6, bw + 16, bh + sh + 14, false);
+  r.fillRect(x, y, bw, bh, true);
+  const int sx = (w - sw) / 2;
+  r.fillRect(sx, y - sh, t, sh, true);           // shackle left
+  r.fillRect(sx + sw - t, y - sh, t, sh, true);  // shackle right
+  r.fillRect(sx, y - sh, sw, t, true);           // shackle top
+  r.fillRect(x + bw / 2 - 2, y + 6, 4, 8, false);  // keyhole
+}
+
 const LoadedApp* bySlot(int slot) {
   for (int i = 0; i < gCount; i++) {
     if (gApps[i].slot == slot) return &gApps[i];

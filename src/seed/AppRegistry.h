@@ -61,6 +61,13 @@ const LoadedApp* fireDueAlarms(uint32_t now);
 // The next pending alarm id of this app, or -1. AppHostActivity delivers it.
 int takePendingAlarm(const LoadedApp* app);
 const LoadedApp* bySlot(int slot);
+// Lock mark shown while a live app sleeps (the screen needs Action to be used): drawn by
+// the host over the app's frame during glance wakes and before live sleep.
+void setLockOverlay(bool on);
+bool lockOverlay();
+void drawLock(GfxRenderer& renderer);
+// A full redraw of the app in front, asked by the host.
+void requestRedrawFromHost();
 
 // On-screen keyboard requested by the app (text_input), taken once by AppHostActivity.
 bool takeTextRequest(std::string& title, std::string& initial, uint32_t& maxLen, int& turns);
