@@ -452,6 +452,24 @@ bool MappedInputManager::wasTopEdgeDownSwipe() const { return wasEdgeSwipe(fui::
 
 bool MappedInputManager::wasBottomEdgeUpSwipe() const { return wasEdgeSwipe(fui::ScreenEdge::Bottom); }
 
+MappedInputManager::SwipeDir MappedInputManager::wasBottomEdgeSideSwipe(const int stripPx) const {
+  int sx = 0;
+  int sy = 0;
+  int ex = 0;
+  int ey = 0;
+  if (!decodeSwipe(sx, sy, ex, ey) || sy < renderer.getScreenHeight() - stripPx) return SwipeDir::None;
+  switch (fui::swipeDirection(sx, sy, ex, ey)) {
+    case fui::SwipeDir::Left:
+      rememberTouchHeldTime();
+      return SwipeDir::Left;
+    case fui::SwipeDir::Right:
+      rememberTouchHeldTime();
+      return SwipeDir::Right;
+    default:
+      return SwipeDir::None;
+  }
+}
+
 bool MappedInputManager::wasMenuGesture() const { return wasTopEdgeDownSwipe(); }
 
 bool MappedInputManager::wasReaderMenuSwipeUp() const { return gpio.hasHomeKey() && wasBottomEdgeUpSwipe(); }

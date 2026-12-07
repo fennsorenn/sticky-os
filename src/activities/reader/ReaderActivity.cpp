@@ -22,6 +22,7 @@
 #include "activities/RenderLock.h"
 #include "sync/ReadingSessionLog.h"
 #include "util/PluginEvents.h"
+#include "seed/AppSwitcher.h"
 
 ReaderActivity::ReaderActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
                                std::string bookPath, const bool allowFastInitialRefresh)
@@ -69,6 +70,10 @@ void ReaderActivity::onEnter() {
     finish();
     return;
   }
+
+#ifdef SEED_APPS
+  appswitch::noteReader();
+#endif
 
   // Clear remembered book after opening it
   if (!APP_STATE.openEpubPath.empty()) {

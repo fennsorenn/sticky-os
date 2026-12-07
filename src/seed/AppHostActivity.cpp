@@ -2,6 +2,8 @@
 
 #include "AppHostActivity.h"
 
+#include "AppSwitcher.h"
+
 #include <Logging.h>
 
 #include <algorithm>
@@ -19,6 +21,7 @@ bool AppHostActivity::busy = false;
 void AppHostActivity::onEnter() {
   Activity::onEnter();
   LOG_INF("APPS", "'%s' to front", app->app->name);
+  appswitch::noteApp(app->slot);
   {
     RenderLock lock;
     seedapps::setCurrent(app);

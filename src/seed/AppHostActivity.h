@@ -62,6 +62,7 @@ class AppHostActivity final : public Activity {
   static uint32_t framesShown;
   static bool busy;
   bool preventAutoSleep() override { return seedapps::keepAwake(); }
+  bool allowsAppSwitch() const override { return true; }
   void onEnter() override;
   void onExit() override;
   void loop() override;
