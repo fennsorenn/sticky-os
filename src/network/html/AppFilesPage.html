@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111317" media="(prefers-color-scheme: dark)">
+<title>Sticky files (Wi-Fi)</title>
+<!-- Seed: the phone companion's Files tab over Wi-Fi, served by the Sticky at /app so it can use this
+     server's file API from the same address. Looks like the companion (companion repo: app.css, files/files.js).
+     The companion opens it as /app#back=<its own https URL>. -->
+<style>
+:root { color-scheme: light dark; --bg: #f4f5f7; --surface: #fff; --surface-2: #eceef2; --text: #16181d; --muted: #646b78;
+  --line: #dfe2e8; --accent: #2f6fed; --danger: #d93030; --ok: #1f9d55; --radius: 14px;
+  --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #111317; --surface: #1b1e24; --surface-2: #262a32; --text: #e9ebef; --muted: #9aa1ad; --line: #2d323b;
+    --accent: #5b8ef5; --danger: #f06363; --ok: #3ccf7f; } }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+[hidden] { display: none !important; }
+.view { max-width: 44rem; margin: 0 auto; padding: calc(var(--safe-t) + .6rem) 1rem calc(var(--safe-b) + 6rem); }
+.top { display: flex; align-items: center; gap: .4rem; min-height: 3rem; margin-bottom: .2rem; }
+.top h1 { font-size: 1.65rem; font-weight: 700; margin: 0; flex: 1; letter-spacing: -.01em; }
+.back { color: var(--accent); text-decoration: none; font-size: 1rem; display: inline-flex; align-items: center; gap: .1rem; margin-left: -.3rem; }
+.back svg { width: 22px; height: 22px; }
+.note { display: flex; align-items: center; gap: .4rem; font-size: .85rem; color: var(--muted); margin: 0 .2rem .7rem; }
+.note::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+button, .btn { font: 500 1rem system-ui, sans-serif; color: var(--text); background: var(--surface-2); border: none;
+  border-radius: 11px; padding: .62rem 1rem; cursor: pointer; display: inline-flex; align-items: center; gap: .45rem;
+  justify-content: center; text-decoration: none; }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { background: var(--accent); color: #fff; }
+button.danger { color: var(--danger); }
+button.icon { background: none; padding: .5rem; border-radius: 50%; color: var(--accent); }
+button.icon:active { background: var(--surface-2); }
+button svg { width: 20px; height: 20px; }
+button.icon svg { width: 24px; height: 24px; }
+svg { flex: none; }
+input[type=text] { font: 1rem system-ui, sans-serif; color: var(--text); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; padding: .6rem .7rem; width: 100%; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem; margin: 0 .2rem .7rem; font-size: .95rem; }
+.crumbs a { cursor: pointer; color: var(--accent); padding: .15rem .25rem; border-radius: 6px; }
+.crumbs span { color: var(--muted); }
+.list { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--radius); overflow: hidden; }
+.list li { display: flex; align-items: center; gap: .75rem; padding: .85rem 1rem; min-height: 3.3rem; cursor: pointer; border-bottom: 1px solid var(--line); }
+.list li:last-child { border-bottom: none; }
+.list li:active { background: var(--surface-2); }
+.list .main { flex: 1; min-width: 0; }
+.list .name { overflow-wrap: anywhere; font-size: 1.02rem; }
+.list .sub { font-size: .82rem; color: var(--muted); margin-top: 2px; }
+.list .ic { width: 26px; height: 26px; color: var(--accent); }
+.list .more { color: var(--muted); padding: .3rem; }
+.chev { width: 18px; height: 18px; color: var(--muted); }
+.empty { text-align: center; color: var(--muted); padding: 2.5rem 1rem; line-height: 1.5; }
+.drop { outline: 2px dashed var(--accent); outline-offset: -8px; border-radius: var(--radius); }
+dialog { border: none; border-radius: 18px; padding: 1.2rem; width: min(24rem, calc(100vw - 2rem)); background: var(--surface);
+  color: var(--text); box-shadow: 0 10px 40px #0005; }
+dialog::backdrop { background: #0006; }
+dialog h3 { margin: 0 0 .5rem; font-size: 1.1rem; overflow-wrap: anywhere; }
+dialog p { margin: 0 0 1rem; line-height: 1.45; color: var(--muted); }
+dialog .actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+dialog .menu { display: flex; flex-direction: column; gap: .4rem; }
+dialog .menu button { justify-content: flex-start; }
+dialog ul.list { max-height: 45vh; overflow: auto; background: var(--surface-2); }
+.sheet { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + .7rem); width: min(42rem, calc(100vw - 1.4rem));
+  z-index: 20; background: var(--surface); border-radius: var(--radius); box-shadow: 0 6px 26px #0004; padding: .9rem 1rem; }
+.sheet .label { font-size: .92rem; margin-bottom: .5rem; overflow-wrap: anywhere; }
+.sheet .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.sheet .bar div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.sheet .row { display: flex; justify-content: flex-end; margin-top: .5rem; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 5rem); z-index: 30; background: var(--text);
+  color: var(--bg); padding: .65rem 1rem; border-radius: 12px; font-size: .92rem; max-width: calc(100vw - 2rem);
+  box-shadow: 0 4px 16px #0004; transition: opacity .25s; }
+.toast.err { background: var(--danger); color: #fff; }
+</style>
+</head>
+<body>
+<section class="view" id="view">
+  <a id="back" class="back" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>Sticky app</a>
+  <div class="top">
+    <h1>Files</h1>
+    <button id="newFolder" class="icon" title="New folder"></button>
+    <button id="upload" class="icon" title="Upload"></button>
+    <input id="input" type="file" multiple hidden>
+  </div>
+  <div class="note">Over Wi-Fi · leave the Wi-Fi screen on the Sticky to stop</div>
+  <div id="crumbs" class="crumbs"></div>
+  <ul id="list" class="list"></ul>
+  <div id="empty" class="empty" hidden>This folder is empty.</div>
+</section>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const P = {
+  folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/>',
+  file: '<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>',
+  book: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>',
+  download: '<path d="M12 4v12M7 11l5 5 5-5M5 20h14"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>',
+  newfolder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><path d="M12 10v6M9 13h6"/>',
+  more: '<circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/>',
+  chev: '<path d="M9 5l7 7-7 7"/>',
+  trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/>'
+};
+function icon(name, cls) {
+  return '<svg class="' + (cls || "") + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (P[name] || "") + "</svg>";
+}
+$("newFolder").innerHTML = icon("newfolder");
+$("upload").innerHTML = icon("upload");
+
+// Back to the companion: only an https address it handed over itself.
+(function () {
+  const m = location.hash.match(/back=([^&]+)/);
+  let url = m ? decodeURIComponent(m[1]) : sessionStorage.getItem("seedBack");
+  if (url && url.indexOf("https://") === 0) {
+    sessionStorage.setItem("seedBack", url);
+    $("back").href = url;
+    $("back").hidden = false;
+  }
+})();
+
+let cwd = "/";
+let busy = false;
+const join = (dir, name) => (dir === "/" ? "" : dir) + "/" + name;
+const parent = (p) => p.lastIndexOf("/") <= 0 ? "/" : p.slice(0, p.lastIndexOf("/"));
+const byName = (a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+const fmt = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1) + " MB";
+const kind = (it) => it.dir ? "folder" : (/\.(epub|xtc|txt)$/i).test(it.name) ? "book" : "file";
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---- ui helpers (as in the companion) ----
+
+function dialog(build) {
+  return new Promise((resolve) => {
+    const d = document.createElement("dialog");
+    let value = null;
+    const done = (v) => { value = v; d.close(); };
+    build(d, done);
+    d.addEventListener("close", () => { d.remove(); resolve(value); });
+    d.addEventListener("click", (e) => { if (e.target === d) d.close(); });
+    document.body.append(d);
+    d.showModal();
+  });
+}
+function toast(text, err) {
+  document.querySelectorAll(".toast").forEach((x) => x.remove());
+  const t = document.createElement("div");
+  t.className = "toast" + (err ? " err" : "");
+  t.textContent = text;
+  document.body.append(t);
+  setTimeout(() => { t.style.opacity = "0"; setTimeout(() => t.remove(), 300); }, err ? 4500 : 2500);
+}
+function confirmBox(title, text, ok) {
+  return dialog((d, done) => {
+    d.innerHTML = "<h3>" + esc(title) + "</h3><p>" + esc(text) + '</p><div class="actions"><button data-v="0">Cancel</button>' +
+      '<button data-v="1" class="primary" style="background:var(--danger)">' + esc(ok) + "</button></div>";
+    d.querySelectorAll("[data-v]").forEach((b) => { b.onclick = () => done(b.dataset.v === "1"); });
+  }).then((v) => v === true);
+}
+function prompt2(title, value, ok) {
+  return dialog((d, done) => {
+    d.innerHTML = '<form method="dialog"><h3>' + esc(title) + '</h3><input type="text" autocomplete="off">' +
+      '<div class="actions"><button type="button" data-v="0">Cancel</button><button class="primary">' + esc(ok) + "</button></div></form>";
+    const input = d.querySelector("input");
+    input.value = value;
+    d.querySelector("form").onsubmit = (e) => { e.preventDefault(); done(input.value.trim()); };
+    d.querySelector('[data-v="0"]').onclick = () => done(null);
+    setTimeout(() => { input.focus(); const dot = value.lastIndexOf("."); input.setSelectionRange(0, dot > 0 ? dot : value.length); }, 50);
+  });
+}
+function menu(title, items) {
+  return dialog((d, done) => {
+    d.innerHTML = "<h3>" + esc(title) + '</h3><div class="menu"></div>';
+    items.forEach((it) => {
+      const b = document.createElement("button");
+      b.innerHTML = icon(it.icon) + esc(it.label);
+      if (it.danger) b.className = "danger";
+      b.onclick = () => done(it.value);
+      d.querySelector(".menu").append(b);
+    });
+    const c = document.createElement("button");
+    c.textContent = "Cancel";
+    c.style.marginTop = ".4rem";
+    c.onclick = () => done(null);
+    d.querySelector(".menu").append(c);
+  });
+}
+function progress(onCancel) {
+  const s = document.createElement("div");
+  s.className = "sheet";
+  s.innerHTML = '<div class="label"></div><div class="bar"><div></div></div><div class="row"><button>Cancel</button></div>';
+  s.querySelector("button").onclick = onCancel;
+  document.body.append(s);
+  return {
+    update(label, done, total) {
+      s.querySelector(".label").textContent = label + " – " + fmt(done) + " of " + fmt(total);
+      s.querySelector(".bar div").style.width = (total ? 100 * done / total : 0).toFixed(1) + "%";
+    },
+    close() { s.remove(); }
+  };
+}
+
+// ---- server calls ----
+
+async function post(url, fields) {
+  const body = new URLSearchParams(fields);
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body });
+  if (!r.ok) throw new Error((await r.text()) || ("error " + r.status));
+}
+async function list(path) {
+  const r = await fetch("/api/files?path=" + encodeURIComponent(path) + "&_=" + Date.now());
+  if (!r.ok) throw new Error("could not read the folder (" + r.status + ")");
+  return (await r.json()).map((f) => ({ name: f.name, dir: !!f.isDirectory, size: f.size || 0 }));
+}
+
+let cancelUpload = null;
+
+// WebSocket upload (the fast path of the stock page): START:<name>:<size>:<folder>, READY, binary chunks, DONE.
+function uploadWs(file, dir, onProgress) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket("ws://" + location.hostname + ":" + (Number(location.port || 80) + 1) + "/");
+    ws.binaryType = "arraybuffer";
+    let started = false, finished = false;
+    cancelUpload = () => { ws.close(); reject(new Error("cancelled")); };
+    ws.onopen = () => ws.send("START:" + file.name + ":" + file.size + ":" + dir);
+    ws.onmessage = async (ev) => {
+      const msg = ev.data;
+      if (msg === "READY") {
+        started = true;
+        const CHUNK = 4096;
+        for (let off = 0; off < file.size && ws.readyState === WebSocket.OPEN;) {
+          while (ws.bufferedAmount > CHUNK * 2 && ws.readyState === WebSocket.OPEN) await new Promise((r) => setTimeout(r, 5));
+          const buf = await file.slice(off, off + CHUNK).arrayBuffer();
+          if (ws.readyState !== WebSocket.OPEN) return;
+          ws.send(buf);
+          off += buf.byteLength;
+          onProgress(off, file.size);
+        }
+      } else if (msg === "DONE") { finished = true; ws.close(); resolve(); }
+      else if (typeof msg === "string" && msg.indexOf("ERROR:") === 0) { finished = true; ws.close(); reject(new Error(msg.slice(6))); }
+    };
+    ws.onerror = () => { if (!started) reject(new Error("websocket")); };
+    ws.onclose = () => { if (!finished) reject(new Error(started ? "connection lost" : "websocket")); };
+  });
+}
+function uploadHttp(file, dir, onProgress) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const x = new XMLHttpRequest();
+    cancelUpload = () => x.abort();
+    x.open("POST", "/upload?path=" + encodeURIComponent(dir), true);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded, e.total); };
+    x.onload = () => x.status === 200 ? resolve() : reject(new Error(x.responseText || "upload failed"));
+    x.onerror = () => reject(new Error("network error"));
+    x.onabort = () => reject(new Error("cancelled"));
+    x.send(fd);
+  });
+}
+async function upload(file, dir, onProgress) {
+  try { await uploadWs(file, dir, onProgress); }
+  catch (e) {
+    if (e.message !== "websocket") throw e;
+    await uploadHttp(file, dir, onProgress);
+  }
+}
+
+// ---- view ----
+
+function crumbs() {
+  const el = $("crumbs");
+  el.textContent = "";
+  const add = (label, path) => { const a = document.createElement("a"); a.textContent = label; a.onclick = () => go(path); el.append(a); };
+  add("SD card", "/");
+  let p = "";
+  cwd.split("/").filter(Boolean).forEach((part) => {
+    p += "/" + part;
+    const s = document.createElement("span");
+    s.textContent = "›";
+    el.append(s);
+    add(part, p);
+  });
+}
+async function go(path) { cwd = path; await refresh(); }
+async function refresh() {
+  crumbs();
+  try {
+    const items = (await list(cwd)).sort(byName);
+    const ul = $("list");
+    ul.textContent = "";
+    items.forEach((it) => {
+      const li = document.createElement("li");
+      li.innerHTML = icon(kind(it), "ic") + '<div class="main"><div class="name"></div>' + (it.dir ? "" : '<div class="sub"></div>') + "</div>" +
+        (it.dir ? icon("chev", "chev") : '<button class="icon more" title="More">' + icon("more") + "</button>");
+      li.querySelector(".name").textContent = it.name;
+      if (!it.dir) li.querySelector(".sub").textContent = fmt(it.size);
+      li.onclick = () => it.dir ? go(join(cwd, it.name)) : itemMenu(it);
+      li.oncontextmenu = (e) => { e.preventDefault(); itemMenu(it); };
+      let t = null;
+      li.addEventListener("touchstart", () => { if (it.dir) t = setTimeout(() => { t = "fired"; itemMenu(it); }, 550); }, { passive: true });
+      li.addEventListener("touchend", (e) => { if (t === "fired") e.preventDefault(); clearTimeout(t); t = null; });
+      li.addEventListener("touchmove", () => { clearTimeout(t); t = null; }, { passive: true });
+      ul.append(li);
+    });
+    ul.hidden = !items.length;
+    $("empty").hidden = items.length > 0;
+  } catch (e) {
+    toast(e.message, true);
+    if (cwd !== "/") go("/");
+  }
+}
+async function act(done, fn) {
+  if (busy) return;
+  busy = true;
+  try { await fn(); if (done) toast(done); }
+  catch (e) { toast(e.message === "cancelled" ? "Cancelled" : e.message, e.message !== "cancelled"); }
+  finally { busy = false; await refresh(); }
+}
+
+async function itemMenu(it) {
+  const path = join(cwd, it.name);
+  const items = [];
+  if (!it.dir) items.push({ label: "Download", value: "download", icon: "download" });
+  items.push({ label: "Rename", value: "rename", icon: "edit" });
+  items.push({ label: "Move to folder…", value: "move", icon: "folder" });
+  items.push({ label: "Delete", value: "delete", icon: "trash", danger: true });
+  const choice = await menu(it.name, items);
+  if (choice === "download") {
+    const a = document.createElement("a");
+    a.href = "/download?path=" + encodeURIComponent(path);
+    a.download = it.name;
+    document.body.append(a); a.click(); a.remove();
+  } else if (choice === "rename") {
+    const name = await prompt2("Rename", it.name, "Rename");
+    if (!name || name === it.name) return;
+    if (name.indexOf("/") >= 0) return toast("A name cannot contain /", true);
+    act("Renamed to " + name, () => post("/rename", { path: path, name: name }));
+  } else if (choice === "move") {
+    const dest = await pickFolder(cwd, path);
+    if (dest === null || dest === cwd) return;
+    act("Moved to " + (dest === "/" ? "SD card" : dest), () => post("/move", { path: path, dest: dest }));
+  } else if (choice === "delete") {
+    const ok = await confirmBox("Delete “" + it.name + "”?",
+      it.dir ? "Only an empty folder can be deleted here." : "The file is deleted from the Sticky.", "Delete");
+    if (ok) act("Deleted " + it.name, () => post("/delete", { paths: JSON.stringify([path]) }));
+  }
+}
+
+function pickFolder(start, moving) {
+  return dialog((d, done) => {
+    let at = start;
+    d.innerHTML = '<h3>Move to <span class="where"></span></h3><ul class="list"></ul><div class="actions"><button data-a="up">Up</button>' +
+      '<span style="flex:1"></span><button data-a="cancel">Cancel</button><button data-a="ok" class="primary">Move here</button></div>';
+    const ul = d.querySelector("ul");
+    const show = async () => {
+      d.querySelector(".where").textContent = at === "/" ? "SD card" : at;
+      d.querySelector('[data-a="up"]').disabled = at === "/";
+      ul.innerHTML = '<li class="sub">…</li>';
+      try {
+        const dirs = (await list(at)).filter((i) => i.dir && join(at, i.name) !== moving).sort(byName);
+        ul.textContent = "";
+        dirs.forEach((f) => {
+          const li = document.createElement("li");
+          li.innerHTML = icon("folder", "ic") + '<div class="main"><div class="name"></div></div>' + icon("chev", "chev");
+          li.querySelector(".name").textContent = f.name;
+          li.onclick = () => { at = join(at, f.name); show(); };
+          ul.append(li);
+        });
+        if (!dirs.length) ul.innerHTML = '<li class="sub">No folders here</li>';
+      } catch (e) { ul.textContent = e.message; }
+    };
+    d.querySelector('[data-a="up"]').onclick = () => { at = parent(at); show(); };
+    d.querySelector('[data-a="cancel"]').onclick = () => done(null);
+    d.querySelector('[data-a="ok"]').onclick = () => done(at);
+    show();
+  });
+}
+
+function uploadFiles(files) {
+  if (!files.length) return;
+  act(files.length === 1 ? "Uploaded " + files[0].name : "Uploaded " + files.length + " files", async () => {
+    const p = progress(() => { if (cancelUpload) cancelUpload(); });
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        const label = files.length > 1 ? f.name + " (" + (i + 1) + " of " + files.length + ")" : f.name;
+        await upload(f, cwd, (d, t) => p.update(label, d, t));
+      }
+    } finally { cancelUpload = null; p.close(); }
+  });
+}
+
+$("newFolder").onclick = async () => {
+  const name = await prompt2("New folder", "", "Create");
+  if (!name) return;
+  if (name.indexOf("/") >= 0) return toast("A name cannot contain /", true);
+  act("Created " + name, () => post("/mkdir", { name: name, path: cwd }));
+};
+$("upload").onclick = () => $("input").click();
+$("input").onchange = () => { const files = Array.from($("input").files); $("input").value = ""; uploadFiles(files); };
+
+// Drag and drop on a computer
+const view = $("view");
+view.addEventListener("dragover", (e) => { e.preventDefault(); view.classList.add("drop"); });
+view.addEventListener("dragleave", (e) => { if (e.target === view) view.classList.remove("drop"); });
+view.addEventListener("drop", (e) => { e.preventDefault(); view.classList.remove("drop"); uploadFiles(Array.from(e.dataTransfer.files)); });
+
+refresh();
+</script>
+</body>
+</html>
