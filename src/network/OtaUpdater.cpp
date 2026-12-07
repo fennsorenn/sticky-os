@@ -19,7 +19,13 @@
 #include "FirmwareFlasher.h"
 
 namespace {
+// seed: a fork must not update itself to upstream CrossPoint. SEED_OTA_RELEASES_URL
+// names the fork's own GitHub "latest release" API URL; without it the menu entry is hidden.
+#ifdef SEED_OTA_RELEASES_URL
+constexpr char latestReleaseUrl[] = SEED_OTA_RELEASES_URL;
+#else
 constexpr char latestReleaseUrl[] = "https://api.github.com/repos/crosspoint-reader/crosspoint-reader/releases/latest";
+#endif
 }  // namespace
 
 OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {

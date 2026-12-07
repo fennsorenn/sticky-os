@@ -50,6 +50,7 @@
 #include "WifiPowerSaveGuard.h"
 #include "activities/RenderLock.h"
 #include "html/FilesPageHtml.generated.h"
+#include "html/AppFilesPageHtml.generated.h"
 #include "html/FontsPageHtml.generated.h"
 #include "html/HomePageHtml.generated.h"
 #include "html/PluginsPageHtml.generated.h"
@@ -296,6 +297,13 @@ class CrossPointWebServer::RouteHandler final : public RequestHandler {
     static constexpr Route ROUTES[] = {
         {"/", HTTP_GET, [](S& s) { s.handleRoot(); }, nullptr},
         {"/files", HTTP_GET, [](S& s) { s.handleFileList(); }, nullptr},
+        // Seed: the phone companion's Files tab over Wi-Fi (same address as the file API below).
+        {"/app", HTTP_GET,
+         [](S& s) {
+           sendStaticContent(s.server.get(), AppFilesPageHtml, sizeof(AppFilesPageHtml), AppFilesPageHtmlETag,
+                             "text/html");
+         },
+         nullptr},
         {"/js/jszip.min.js", HTTP_GET, [](S& s) { s.handleJszip(); }, nullptr},
         {"/js/epub-optimizer.js", HTTP_GET,
          [](S& s) {

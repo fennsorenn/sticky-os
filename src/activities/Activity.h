@@ -54,6 +54,8 @@ class Activity {
   virtual bool handleForcedRefresh() { return false; }
   virtual bool isHomeActivity() const { return false; }
   virtual bool handleHomeGesture() { return false; }
+  // seed: the bottom-edge sideways swipe switches apps here (Home, the reader, apps).
+  virtual bool allowsAppSwitch() const { return false; }
   virtual ScreenshotInfo getScreenshotInfo() const { return {}; }
 
   // Start a new activity without destroying the current one

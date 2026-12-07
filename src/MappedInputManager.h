@@ -102,6 +102,10 @@ class MappedInputManager {
   // contact ends.
   bool wasScreenLongPress(int& x, int& y) const;
   bool isScreenTouchHeld(int& x, int& y) const;
+  // Fingers on the screen now and their centroid (logical); 0 when none.
+  int screenTouchContacts(int& x, int& y) const;
+  // 2-4 finger swipe on release: direction, finger count and centroid start point.
+  SwipeDir wasMultiFingerSwipe(int& fingers, int* startX = nullptr, int* startY = nullptr) const;
   // Raw release edge, also true when the contact ended in a swipe or drag-off
   // (which wasScreenTapped never reports). InputSnapshot builders forward it
   // off-target so FreeInkUI routing clears its pressed-element state.
@@ -120,6 +124,9 @@ class MappedInputManager {
   RowTouch colTouch(int& col, int left, int colStep, int colCount, int yStart, int yEnd, int colWidth = 0) const;
 
   SwipeDir wasSwipe(int* startX = nullptr, int* startY = nullptr) const;
+  // seed: Left/Right for a sideways swipe that starts within `stripPx` of the bottom edge
+  // (the app switcher), else None.
+  SwipeDir wasBottomEdgeSideSwipe(int stripPx) const;
   // Back = left-to-right swipe anchored at the left edge. Public so swipe-mode
   // page turns (reader) can exclude it from a plain SwipeDir::Right.
   bool wasBackGesture() const;
