@@ -508,6 +508,9 @@ int32_t apiSetAlarm(uint32_t id, uint32_t when) {
   return 0;
 }
 
+bool gLockOverlay = false;
+uint32_t apiAsleep() { return gLockOverlay ? 1u : 0u; }
+
 sticky_api_t gApi = {
     STICKY_API_VERSION,
     sizeof(sticky_api_t),
@@ -544,6 +547,7 @@ sticky_api_t gApi = {
     apiBeep,
     apiClimate,
     apiSetAlarm,
+    apiAsleep,
 };
 
 // NVS namespace from the app name: "a_" + up to 13 alphanumeric characters.
@@ -726,7 +730,6 @@ int takePendingAlarm(const LoadedApp* app) {
   return id;
 }
 
-bool gLockOverlay = false;
 void setLockOverlay(bool on) { gLockOverlay = on; }
 bool lockOverlay() { return gLockOverlay; }
 void requestRedrawFromHost() { apiRequestRedraw(STICKY_REDRAW_FAST); }
@@ -743,6 +746,17 @@ void drawLock(GfxRenderer& r) {
   r.fillRect(sx + sw - t, y - sh, t, sh, true);  // shackle right
   r.fillRect(sx, y - sh, sw, t, true);           // shackle top
   r.fillRect(x + bw / 2 - 2, y + 6, 4, 8, false);  // keyhole
+}
+
+void drawFrame(GfxRenderer& r) {
+  beginDraw();
+  if (gCurrent && gCurrent->app->on_draw) {
+    gCurrent->app->on_draw();
+  } else {
+    r.clearScreen(0xFF);
+  }
+  endDraw();
+  if (gLockOverlay) drawLock(r);
 }
 
 const LoadedApp* bySlot(int slot) {

@@ -225,14 +225,7 @@ void AppHostActivity::loop() {
 void AppHostActivity::render(RenderLock&&) {
   const int mode = seedapps::takeRedrawRequest();
   const uint32_t t0 = millis();
-  seedapps::beginDraw();
-  if (app->app->on_draw) {
-    app->app->on_draw();
-  } else {
-    renderer.clearScreen(0xFF);
-  }
-  seedapps::endDraw();
-  if (seedapps::lockOverlay()) seedapps::drawLock(renderer);  // live sleep between glances
+  seedapps::drawFrame(renderer);  // with the lock mark while a live app sleeps
   const uint32_t t1 = millis();
   const bool half = (firstRender && !baselineRestored) || mode == 2;
   baselineRestored = false;

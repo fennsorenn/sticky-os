@@ -66,6 +66,8 @@ const LoadedApp* bySlot(int slot);
 void setLockOverlay(bool on);
 bool lockOverlay();
 void drawLock(GfxRenderer& renderer);
+// Draws the app in front into the framebuffer (on_draw), plus the lock mark if it is on.
+void drawFrame(GfxRenderer& renderer);
 // A full redraw of the app in front, asked by the host.
 void requestRedrawFromHost();
 

@@ -610,9 +610,13 @@ static void enterLiveSleep() {
     RenderLock lock;  // also waits out a frame being drawn
     seedapps::silence();
     seedapps::saveAll();
-    // The lock mark: the panel looks awake, but needs Action. Glance frames already have it.
-    seedapps::drawLock(renderer);
-    if (!seedGlance) renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    // The sleeping frame: the app's calm version (api asleep) and the lock mark, as the panel
+    // looks awake but needs Action. Glance frames are drawn that way already.
+    if (!seedGlance) {
+      seedapps::setLockOverlay(true);
+      seedapps::drawFrame(renderer);
+      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    }
     HalFile file;
     if (Storage.openFileForWrite("SLP", seedlive::kFrameFile, file)) {
       file.write(renderer.getFrameBuffer(), renderer.getBufferSize());
