@@ -550,6 +550,20 @@ sticky_api_t gApi = {
     apiAsleep,
 };
 
+// sticky_app_t.icon (rows top down, MSB left, 1 = ink) to drawIcon's layout: drawIcon plots
+// bit (row, col) at screen (x + 31 - row, y + col) and treats 0 as ink.
+void toDrawIcon(const uint8_t* in, uint8_t* out) {
+  constexpr int n = STICKY_ICON_SIZE, rowBytes = n / 8;
+  for (int i = 0; i < static_cast<int>(STICKY_ICON_BYTES); i++) out[i] = 0xFF;
+  for (int y = 0; y < n; y++) {
+    for (int x = 0; x < n; x++) {
+      if (!((in[y * rowBytes + x / 8] >> (7 - x % 8)) & 1)) continue;
+      const int row = n - 1 - x, col = y;
+      out[row * rowBytes + col / 8] &= static_cast<uint8_t>(~(0x80 >> (col % 8)));
+    }
+  }
+}
+
 // NVS namespace from the app name: "a_" + up to 13 alphanumeric characters.
 void makeNamespace(const char* name, char* out) {
   int n = 0;
@@ -584,7 +598,8 @@ bool loadSlot(const esp_partition_t* part, int slot) {
   }
   const auto entry = reinterpret_cast<sticky_app_entry_fn>(elf->entry);
   const sticky_app_t* app = entry(&gApi);
-  if (!app || app->api_version != STICKY_API_VERSION || !app->name) {
+  // v2 only appended `icon` to sticky_app_t: v1 apps load unchanged.
+  if (!app || app->api_version < 1 || app->api_version > STICKY_API_VERSION || !app->name) {
     LOG_ERR("APPS", "slot %d: app rejected (api %u, host %u)", slot, app ? (unsigned)app->api_version : 0u,
             (unsigned)STICKY_API_VERSION);
     esp_elf_deinit(elf);
@@ -594,6 +609,8 @@ bool loadSlot(const esp_partition_t* part, int slot) {
   la.app = app;
   la.slot = slot;
   makeNamespace(app->name, la.kvNamespace);
+  la.hasIcon = app->api_version >= 2 && app->icon;
+  if (la.hasIcon) toDrawIcon(app->icon, la.icon);
 
   gCurrent = &la;
   const int startRet = app->on_start ? app->on_start() : 0;
@@ -646,6 +663,10 @@ void loadAll(GfxRenderer& renderer) {
 
 int count() { return gCount; }
 const LoadedApp* get(int index) { return index >= 0 && index < gCount ? &gApps[index] : nullptr; }
+const uint8_t* homeIcon(int index) {
+  const LoadedApp* la = get(index);
+  return la && la->hasIcon ? la->icon : nullptr;
+}
 
 void saveAll() {
   const LoadedApp* prev = gCurrent;

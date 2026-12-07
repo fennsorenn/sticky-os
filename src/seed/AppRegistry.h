@@ -22,12 +22,16 @@ struct LoadedApp {
   const sticky_app_t* app;
   int slot;
   char kvNamespace[16];  // NVS namespace for kv_get/kv_set
+  bool hasIcon;
+  uint8_t icon[STICKY_ICON_BYTES];  // the app's v2 icon in GfxRenderer::drawIcon's layout
 };
 
 // Loads every installed app. Call once in setup(), after the display and fonts.
 void loadAll(GfxRenderer& renderer);
 int count();
 const LoadedApp* get(int index);
+// The Home icon of app `index` for GfxRenderer::drawIcon (32 px), or nullptr for the default.
+const uint8_t* homeIcon(int index);
 
 // Calls on_save on every loaded app (before deep sleep).
 void saveAll();

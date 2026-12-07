@@ -82,7 +82,8 @@ inline freeink::ui::GfxRendererTarget makeUiTarget(const GfxRenderer& renderer) 
 // Firmware UIIcon -> FreeInkUI bitmap for list rows (SDK-format icons only;
 // the legacy drawIcon assets use a different bit layout). Two crisp sizes:
 // 24 for single-line rows, 32 for label+subtitle rows.
-inline freeink::ui::BitmapRef listIconFor(const UIIcon icon, const int size = 24) {
+inline freeink::ui::BitmapRef listIconFor(UIIcon icon, const int size = 24) {
+  if (icon >= UIIcon::SeedApp) icon = UIIcon::Blocks;  // seed: own app icons are drawn by Lyra only
   if (size >= 32) {
     switch (icon) {
       case UIIcon::Folder:

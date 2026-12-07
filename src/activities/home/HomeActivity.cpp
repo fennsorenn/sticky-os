@@ -638,7 +638,7 @@ void HomeActivity::render(RenderLock&&) {
 #ifdef SEED_APPS
   for (int i = appEntryCount() - 1; i >= 0; i--) {
     menuItems.insert(menuItems.begin() + kFirstAppEntry, seedapps::get(i)->app->name);
-    menuIcons.insert(menuIcons.begin() + kFirstAppEntry, Blocks);
+    menuIcons.insert(menuIcons.begin() + kFirstAppEntry, static_cast<UIIcon>(SeedApp + i));
   }
 #endif
 

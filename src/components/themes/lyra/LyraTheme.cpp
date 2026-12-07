@@ -15,6 +15,9 @@
 #include "RecentBooksStore.h"
 #include "components/UITheme.h"
 #include "components/icons/blocks.h"
+#ifdef SEED_APPS
+#include "seed/AppRegistry.h"
+#endif
 #include "components/icons/book.h"
 #include "components/icons/bookmark.h"
 #include "components/icons/cover.h"
@@ -60,6 +63,12 @@ const uint8_t* iconForName(UIIcon icon) {
     case UIIcon::Blocks:
       return BlocksIcon;
     default:
+#ifdef SEED_APPS
+      if (icon >= UIIcon::SeedApp) {
+        const uint8_t* own = seedapps::homeIcon(icon - UIIcon::SeedApp);
+        return own ? own : BlocksIcon;
+      }
+#endif
       return nullptr;
   }
 }
