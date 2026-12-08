@@ -5,6 +5,7 @@
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include "SilentRestart.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
+#include "seed/AppStoreActivity.h"
 
 namespace fui = freeink::ui;
 
@@ -27,15 +29,20 @@ void AppManagerActivity::onEnter() {
 // Rows from the registry; it only changes at boot, so once per visit is enough.
 void AppManagerActivity::rebuildRows() {
   count_ = seedapps::installedSlots(slots_.data(), static_cast<int>(slots_.size()));
+  rows_[0] = fui::ListItem{};
+  rows_[0].label = tr(STR_APP_GET);
+  rows_[0].icon = fui::bitmapFromIcon(icon_download_32);
+  rows_[0].actionValue = 0;
   for (int i = 0; i < count_; i++) {
     const seedapps::InstalledSlot& s = slots_[i];
-    fui::ListItem& row = rows_[i];
+    fui::ListItem& row = rows_[i + 1];
     row = fui::ListItem{};
     row.label = s.app ? s.app->app->name : tr(STR_APP_NOT_LOADED);
     char buf[48];
     snprintf(buf, sizeof buf, "%s %d \xC2\xB7 %lu KB", tr(STR_APP_SLOT), s.slot,
              static_cast<unsigned long>((s.size + 1023) / 1024));
     subtitles_[i] = buf;
+    if (s.version) subtitles_[i] += " \xC2\xB7 v" + seedapps::versionText(s.version);
     row.subtitle = subtitles_[i].c_str();
     // sticky_app_t.icon is BW1 as it is (rows top down, MSB left, 1 = ink), in PSRAM.
     if (s.app && s.app->hasIcon) {
@@ -44,7 +51,7 @@ void AppManagerActivity::rebuildRows() {
       icons_[i] = listIconFor(UIIcon::Blocks, 32);
     }
     row.icon = icons_[i];
-    row.actionValue = static_cast<int16_t>(i);
+    row.actionValue = static_cast<int16_t>(i + 1);
   }
 }
 
@@ -63,13 +70,9 @@ void AppManagerActivity::buildScreen(UiScreen& screen) {
                   static_cast<int16_t>(renderer.getScreenHeight() - (safe.y + safe.height) + metrics.buttonHintsHeight),
                   static_cast<int16_t>(safe.x)});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
-  if (count_ == 0) {
-    screen.centeredText(tr(STR_NO_APPS), screen.theme().bodyText);
-    return;
-  }
   fui::ListProps props;
   props.items = rows_.data();
-  props.count = static_cast<uint16_t>(count_);
+  props.count = static_cast<uint16_t>(count_ + 1);
   props.action = ACTION_ROW;
   const auto& theme = screen.theme();
   const int16_t textHeight = static_cast<int16_t>(screen.target().lineHeight(theme.bodyText.font) +
@@ -80,16 +83,22 @@ void AppManagerActivity::buildScreen(UiScreen& screen) {
   screen.list(props);
 }
 
-void AppManagerActivity::activateIndex(const int index) {
-  if (index < 0 || index >= count_) return;
-  nav.selected = index;
+void AppManagerActivity::activateIndex(const int row) {
+  if (row < 0 || row > count_) return;
+  nav.selected = row;
   app.clearTapFlash();
+  if (row == 0) {
+    auto store = makeUniqueNoThrow<AppStoreActivity>(renderer, mappedInput);
+    if (store) startActivityForResult(std::move(store), [this](const ActivityResult&) { requestUpdate(); });
+    return;
+  }
+  const int index = row - 1;
   const seedapps::InstalledSlot& s = slots_[index];
   // Data belongs to a loaded app (its kv namespace comes from its name).
   const char* withData[] = {tr(STR_APP_REMOVE), tr(STR_APP_REMOVE_WITH_DATA), tr(STR_CANCEL)};
   const char* withoutData[] = {tr(STR_APP_REMOVE), tr(STR_CANCEL)};
   const bool loaded = s.app != nullptr;
-  optionPopup.show(tr(STR_APPS), rows_[index].label, loaded ? withData : withoutData, loaded ? 3 : 2, 0,
+  optionPopup.show(tr(STR_APPS), rows_[row].label, loaded ? withData : withoutData, loaded ? 3 : 2, 0,
                    [this, index, loaded](const int choice) {
                      if (choice == 0) remove(index, false);
                      if (loaded && choice == 1) remove(index, true);

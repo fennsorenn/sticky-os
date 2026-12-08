@@ -37,9 +37,21 @@ const uint8_t* homeIcon(int index);
 // A slot holding an app: loaded (app set) or present but not loadable (app null).
 struct InstalledSlot {
   int slot;
-  uint32_t size;  // ELF bytes
+  uint32_t size;     // ELF bytes
+  uint32_t version;  // packVersion() of a release install, 0 = unknown (installed over USB)
+  uint32_t idHash;   // idHash() of the release's app id, 0 = unknown
   const LoadedApp* app;
 };
+// "1.2.3" -> comparable number (0 for anything unparsable); and back.
+uint32_t packVersion(const char* text);
+std::string versionText(uint32_t packed);
+// Stable hash of a release app id ("dice"), never 0.
+uint32_t idHash(const char* id);
+// First empty slot, or -1.
+int freeSlot();
+// Writes an app into the slot (the header last, so an interrupted write leaves
+// the slot empty). Takes effect after a restart.
+bool writeSlot(int slot, const uint8_t* elf, uint32_t size, uint32_t version, uint32_t idHash);
 // Fills out[] in slot order; returns the count.
 int installedSlots(InstalledSlot* out, int max);
 // Empties the slot (erases its header). withData also deletes the loaded app's kv

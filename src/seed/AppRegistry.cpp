@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <string>
@@ -631,12 +632,17 @@ void makeNamespace(const char* name, char* out) {
 }
 
 uint32_t gSlotSize[kSlotCount] = {};  // ELF size of every slot with a header, loaded or not
+uint32_t gSlotVersion[kSlotCount] = {};  // header reserved[0]: packVersion() of a release install
+uint32_t gSlotIdHash[kSlotCount] = {};   // header reserved[1]: idHash() of its app id
+int gSlots = 0;                          // slots in the partition
 
 bool loadSlot(const esp_partition_t* part, int slot) {
   SlotHeader hdr;
   const uint32_t base = slot * kSlotSize;
   if (esp_partition_read(part, base, &hdr, sizeof hdr) != ESP_OK || hdr.magic != kSlotMagic) return false;
   gSlotSize[slot] = hdr.elfSize ? hdr.elfSize : 1;
+  gSlotVersion[slot] = hdr.reserved[0];
+  gSlotIdHash[slot] = hdr.reserved[1];
   if (hdr.elfSize == 0 || hdr.elfSize > kSlotSize - sizeof hdr) {
     LOG_ERR("APPS", "slot %d: bad size %lu", slot, (unsigned long)hdr.elfSize);
     return false;
@@ -713,6 +719,7 @@ void loadAll(GfxRenderer& renderer) {
   }
   const uint32_t psram0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   const int slots = static_cast<int>(part->size / kSlotSize) < kSlotCount ? part->size / kSlotSize : kSlotCount;
+  gSlots = slots;
   for (int s = 0; s < slots; s++) loadSlot(part, s);
   LOG_INF("APPS", "%d app(s) loaded, PSRAM used %lu B", gCount,
           (unsigned long)(psram0 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
@@ -722,9 +729,71 @@ int installedSlots(InstalledSlot* out, int max) {
   int n = 0;
   for (int s = 0; s < kSlotCount && n < max; s++) {
     if (!gSlotSize[s]) continue;
-    out[n++] = {s, gSlotSize[s], bySlot(s)};
+    out[n++] = {s, gSlotSize[s], gSlotVersion[s], gSlotIdHash[s], bySlot(s)};
   }
   return n;
+}
+
+uint32_t packVersion(const char* text) {
+  uint32_t part[3] = {0, 0, 0};
+  int i = 0;
+  bool digit = false;
+  for (const char* p = text; p && *p && i < 3; p++) {
+    if (*p >= '0' && *p <= '9') {
+      part[i] = part[i] * 10 + static_cast<uint32_t>(*p - '0');
+      digit = true;
+      if (part[i] > 1023) return 0;
+    } else if (*p == '.' && digit) {
+      i++;
+      digit = false;
+    } else {
+      break;
+    }
+  }
+  const uint32_t v = (part[0] << 20) | (part[1] << 10) | part[2];
+  return v ? v : 0;
+}
+
+std::string versionText(const uint32_t packed) {
+  char buf[16];
+  snprintf(buf, sizeof buf, "%lu.%lu.%lu", static_cast<unsigned long>(packed >> 20),
+           static_cast<unsigned long>((packed >> 10) & 1023), static_cast<unsigned long>(packed & 1023));
+  return buf;
+}
+
+uint32_t idHash(const char* id) {
+  uint32_t h = 2166136261u;  // FNV-1a
+  for (const char* p = id; p && *p; p++) h = (h ^ static_cast<uint8_t>(*p)) * 16777619u;
+  return h ? h : 1;
+}
+
+int freeSlot() {
+  for (int s = 0; s < gSlots; s++)
+    if (!gSlotSize[s]) return s;
+  return -1;
+}
+
+bool writeSlot(const int slot, const uint8_t* elf, const uint32_t size, const uint32_t version, const uint32_t hash) {
+  const esp_partition_t* part =
+      esp_partition_find_first(ESP_PARTITION_TYPE_DATA, static_cast<esp_partition_subtype_t>(0x40), "apps");
+  if (!part || slot < 0 || slot >= gSlots || !elf || !size || size > kSlotSize - sizeof(SlotHeader)) return false;
+  const uint32_t base = slot * kSlotSize;
+  const uint32_t span = (sizeof(SlotHeader) + size + part->erase_size - 1) / part->erase_size * part->erase_size;
+  esp_err_t err = esp_partition_erase_range(part, base, span);
+  if (err == ESP_OK) err = esp_partition_write(part, base + sizeof(SlotHeader), elf, size);
+  const SlotHeader hdr{kSlotMagic, size, {version, hash}};
+  if (err == ESP_OK) err = esp_partition_write(part, base, &hdr, sizeof hdr);
+  if (err != ESP_OK) {
+    LOG_ERR("APPS", "slot %d: write failed (%d)", slot, err);
+    esp_partition_erase_range(part, base, part->erase_size);
+    gSlotSize[slot] = 0;
+    return false;
+  }
+  gSlotSize[slot] = size;
+  gSlotVersion[slot] = version;
+  gSlotIdHash[slot] = hash;
+  LOG_INF("APPS", "slot %d: %lu B written (v %s)", slot, static_cast<unsigned long>(size), versionText(version).c_str());
+  return true;
 }
 
 bool removeSlot(int slot, bool withData) {

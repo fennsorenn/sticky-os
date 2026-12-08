@@ -1,7 +1,8 @@
 #pragma once
 
-// seed: Settings > Apps. Lists the installed apps (and slots whose app did not
-// load); a row offers removing the app, with or without its stored data. A
+// seed: Settings > Apps. A "Get apps" row (AppStoreActivity), then the installed
+// apps (and slots whose app did not load); a row offers removing the app, with or
+// without its stored data. A
 // change restarts the device back into this screen, because loaded apps stay
 // in memory until the next boot.
 #ifdef SEED_APPS
@@ -21,7 +22,8 @@ class AppManagerActivity final : public UiListActivity {
   void render(RenderLock&&) override;
 
  private:
-  int listCount() const override { return count_; }
+  // Row 0 is "Get apps", row i + 1 is slots_[i].
+  int listCount() const override { return count_ + 1; }
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   bool handleCustomInput() override;
@@ -32,7 +34,7 @@ class AppManagerActivity final : public UiListActivity {
 
   OptionPopup optionPopup;
   std::array<seedapps::InstalledSlot, seedapps::kMaxApps> slots_{};
-  std::array<freeink::ui::ListItem, seedapps::kMaxApps> rows_{};
+  std::array<freeink::ui::ListItem, seedapps::kMaxApps + 1> rows_{};
   std::array<freeink::ui::BitmapRef, seedapps::kMaxApps> icons_{};
   std::array<std::string, seedapps::kMaxApps> subtitles_{};
   int count_ = 0;
