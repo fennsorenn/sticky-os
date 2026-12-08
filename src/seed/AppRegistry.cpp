@@ -630,10 +630,13 @@ void makeNamespace(const char* name, char* out) {
   out[n] = '\0';
 }
 
+uint32_t gSlotSize[kSlotCount] = {};  // ELF size of every slot with a header, loaded or not
+
 bool loadSlot(const esp_partition_t* part, int slot) {
   SlotHeader hdr;
   const uint32_t base = slot * kSlotSize;
   if (esp_partition_read(part, base, &hdr, sizeof hdr) != ESP_OK || hdr.magic != kSlotMagic) return false;
+  gSlotSize[slot] = hdr.elfSize ? hdr.elfSize : 1;
   if (hdr.elfSize == 0 || hdr.elfSize > kSlotSize - sizeof hdr) {
     LOG_ERR("APPS", "slot %d: bad size %lu", slot, (unsigned long)hdr.elfSize);
     return false;
@@ -713,6 +716,42 @@ void loadAll(GfxRenderer& renderer) {
   for (int s = 0; s < slots; s++) loadSlot(part, s);
   LOG_INF("APPS", "%d app(s) loaded, PSRAM used %lu B", gCount,
           (unsigned long)(psram0 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+}
+
+int installedSlots(InstalledSlot* out, int max) {
+  int n = 0;
+  for (int s = 0; s < kSlotCount && n < max; s++) {
+    if (!gSlotSize[s]) continue;
+    out[n++] = {s, gSlotSize[s], bySlot(s)};
+  }
+  return n;
+}
+
+bool removeSlot(int slot, bool withData) {
+  const esp_partition_t* part =
+      esp_partition_find_first(ESP_PARTITION_TYPE_DATA, static_cast<esp_partition_subtype_t>(0x40), "apps");
+  if (!part || slot < 0 || slot >= kSlotCount) return false;
+  // Erasing the first sector clears the "SAPP" header; the rest is overwritten by the next install.
+  const esp_err_t err = esp_partition_erase_range(part, slot * kSlotSize, part->erase_size);
+  if (err != ESP_OK) {
+    LOG_ERR("APPS", "slot %d: erase failed (%d)", slot, err);
+    return false;
+  }
+  const LoadedApp* la = bySlot(slot);
+  LOG_INF("APPS", "slot %d removed (%s)%s", slot, la ? la->app->name : "not loaded", withData ? " with data" : "");
+  gSlotSize[slot] = 0;
+  if (withData && la) {
+    Preferences p;
+    if (p.begin(la->kvNamespace, false)) {
+      p.clear();
+      p.end();
+    }
+    if (p.begin("seedalarm", false)) {
+      if (p.isKey(la->kvNamespace)) p.remove(la->kvNamespace);
+      p.end();
+    }
+  }
+  return true;
 }
 
 int count() { return gCount; }

@@ -687,3 +687,11 @@ STR_TAPS_AND_GESTURES: "Taps and gestures"
 STR_PAGE_TURN_LONG_PRESS: "Page turn long press"
 
 STR_POWER_DOUBLE_CLICK: "Double click"
+
+STR_APPS: "Apps"
+STR_APP_SLOT: "Slot"
+STR_APP_NOT_LOADED: "Could not be loaded"
+STR_APP_REMOVE: "Remove app"
+STR_APP_REMOVE_WITH_DATA: "Remove app and its data"
+STR_APP_REMOVE_FAILED: "Removing failed"
+STR_NO_APPS: "No apps installed"

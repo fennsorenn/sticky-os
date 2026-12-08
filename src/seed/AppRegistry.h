@@ -33,6 +33,19 @@ const LoadedApp* get(int index);
 // The Home icon of app `index` for GfxRenderer::drawIcon (32 px), or nullptr for the default.
 const uint8_t* homeIcon(int index);
 
+// ---- app manager (Settings > Apps) ----
+// A slot holding an app: loaded (app set) or present but not loadable (app null).
+struct InstalledSlot {
+  int slot;
+  uint32_t size;  // ELF bytes
+  const LoadedApp* app;
+};
+// Fills out[] in slot order; returns the count.
+int installedSlots(InstalledSlot* out, int max);
+// Empties the slot (erases its header). withData also deletes the loaded app's kv
+// storage and alarms. The loaded app keeps running: restart afterwards.
+bool removeSlot(int slot, bool withData);
+
 // Calls on_save on every loaded app (before deep sleep).
 void saveAll();
 
