@@ -63,17 +63,19 @@ def get_git_short_sha(project_dir):
     )
 
 
-def get_base_version(project_dir):
+def get_base_version(project_dir, section='crosspoint'):
     ini_path = os.path.join(project_dir, 'platformio.ini')
     if not os.path.isfile(ini_path):
         warn(f'platformio.ini not found at {ini_path}; base version will be "0.0.0"')
         return '0.0.0'
     config = configparser.ConfigParser()
     config.read(ini_path, encoding='utf-8')
-    if not config.has_option('crosspoint', 'version'):
-        warn('No [crosspoint] version in platformio.ini; base version will be "0.0.0"')
+    if not config.has_option(section, 'version'):
+        warn(f'No [{section}] version in platformio.ini; base version will be "0.0.0"')
         return '0.0.0'
-    return config.get('crosspoint', 'version')
+    version = config.get(section, 'version')
+    # seed: the Sticky OS has its own numbers, shown as sticky-v<version>
+    return f'sticky-v{version}' if section == 'sticky' else version
 
 
 def inject_version(env):
@@ -85,7 +87,7 @@ def inject_version(env):
         return
 
     project_dir = env['PROJECT_DIR']
-    base_version = get_base_version(project_dir)
+    base_version = get_base_version(project_dir, 'sticky' if env['PIOENV'] == 'sticky' else 'crosspoint')
     branch = get_git_branch(project_dir)
     short_sha = get_git_short_sha(project_dir)
     version_string = f'{base_version}-dev-{branch}-{short_sha}'

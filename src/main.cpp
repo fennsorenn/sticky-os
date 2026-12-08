@@ -24,6 +24,9 @@
 #include "seed/BleFiles.h"
 #include "seed/SeedBle.h"
 #endif
+#ifdef SEED_OTA_RELEASES_URL
+#include "seed/OtaHealth.h"
+#endif
 #ifdef SEED_APPS
 #include "seed/AppHostActivity.h"
 #include "seed/AppSwitcher.h"
@@ -644,6 +647,9 @@ static void enterLiveSleep() {
 
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
+#ifdef SEED_OTA_RELEASES_URL
+  otahealth::confirm("sleep");  // reaching sleep is a healthy run; unconfirmed, the next boot rolls back
+#endif
 #ifdef SEED_APPS
   appswitch::rememberFront(activityManager.isReaderActivity());  // the next boot reopens it
   if (seedapps::liveInFront()) enterLiveSleep();  // does not return
@@ -1214,6 +1220,9 @@ void loop() {
   const unsigned long loopStartTime = millis();
   static unsigned long lastMemPrint = 0;
 
+#ifdef SEED_OTA_RELEASES_URL
+  otahealth::tick();
+#endif
   gpio.setSharedConfirmPowerShortPressEmitsPower(SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP);
   mappedInputManager.update();
 
