@@ -42,9 +42,39 @@ build time.
 | Quick app switching (`appswitch`) | implemented, untested on hardware | Branch `feature/app-switcher`, under `SEED_APPS`. `src/seed/AppSwitcher.cpp` keeps an RTC-memory recent list (apps + reader); sideways swipe from the bottom 40 px steps through it, handled in `ActivityManager::loop`. See [modules/app-switcher.md](modules/app-switcher.md). |
 | Host side of the motion API (`random`, `set_motion`, `accel`, shake) | implemented, untested on hardware | Branch `feature/motion-host`. `HalTiltSensor` app hold + `readAccel`; `AppRegistry` `apiRandom`/`apiSetMotion`/`apiAccel`/`takeShake`; `AppHostActivity` sends `STICKY_EV_SHAKE`. Sensor-to-screen axis mapping not verified. See [modules/motion.md](modules/motion.md). |
 | Boot routing to the last front screen | implemented, untested on hardware | Branch `feature/boot-last-front` (on `feature/motion-host`). `appswitch::rememberFront`/`lastFront` (NVS) decide whether boot reopens an app, Home or the reader; replaces the stale `APP_STATE.lastSleepFromReader` routing. See [modules/app-switcher.md](modules/app-switcher.md). |
-| Settings > Apps (`AppManagerActivity`) | implemented, untested on hardware | Branch `feature/app-manager`, under `SEED_APPS`. Lists installed slots (icon, name, slot, size; failed loads as "Could not be loaded") and removes an app, optionally with its data; then silently restarts into Settings > Apps. First row "Get apps" opens the app store (next row). See [modules/app-manager.md](modules/app-manager.md). |
-| App install/update from GitHub releases ("Get apps") | implemented, untested on hardware | Branch `feature/app-install` (on `feature/app-manager`). `AppStoreActivity` (a `CatalogActivity`) reads `registry.json` (`SEED_APP_REGISTRY_URL`, companion Pages), fetches each app repo's latest-release `manifest.json`, downloads the ELF for the UI language, checks sha256 (no signature) and writes it into the matched or a free slot. App repos and the release workflow live outside this repo (`fennsorenn/sticky-sdk`, `fennsorenn/sticky-app-*`). See [modules/app-manager.md](modules/app-manager.md). |
+| Settings > Apps (`AppManagerActivity`) | implemented, untested on hardware | Branch `feature/app-manager`, merged into `dev` 2026-12-08 (`1567d7b9`). Under `SEED_APPS`. Lists installed slots (icon, name, slot, size; failed loads as "Could not be loaded") and removes an app, optionally with its data; then silently restarts into Settings > Apps. First row "Get apps" opens the app store (next row). See [modules/app-manager.md](modules/app-manager.md). |
+| App install/update from GitHub releases ("Get apps") | implemented, untested on hardware | Branch `feature/app-install` (on `feature/app-manager`), merged into `dev` 2026-12-08 (`1567d7b9`). `AppStoreActivity` (a `CatalogActivity`) reads `registry.json` (`SEED_APP_REGISTRY_URL`, companion Pages), fetches each app repo's latest-release `manifest.json`, downloads the ELF for the UI language, checks sha256 (no signature) and writes it into the matched or a free slot. App repos and the release workflow live outside this repo (`fennsorenn/sticky-sdk`, `fennsorenn/sticky-app-*`). See [modules/app-manager.md](modules/app-manager.md). |
 | Sticky SD card init | WIP (investigation) | See below. |
+| OTA updates from the public OS repo | planned (1) | See Roadmap. |
+| App API v3: hardware | planned (2) | See Roadmap. |
+| App connectivity (HTTP fetch, BLE channel) | planned (3) | See Roadmap. |
+| App API v3: drawing | planned (4) | See Roadmap. |
+
+## Roadmap (planned, in this order)
+
+Every API addition also needs the SDK's PC emulator updated (`../sdk/emu`, branch
+`feature/emulator`).
+
+1. **Public OS repo + OTA updates.** Publish this fork as `github.com/fennsorenn/sticky-os`.
+   Point the existing CrossPoint `OtaUpdater` (`src/network/OtaUpdater.cpp`, gated by
+   `SEED_OTA_RELEASES_URL`, hidden on the Sticky today) at that repo's latest release.
+   Rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`) is already on in `sdkconfig.sticky`.
+   First because once OTA works, anything unfinished can ship after the device is given away.
+2. **App API v3, hardware.** New functions appended to `sticky_api_t`, so v2 apps keep
+   working: 4-level gray (the FreeInk Sticky driver supports Absolute grayscale mode);
+   quick partial-refresh regions; battery level and charging state; finer accelerometer
+   access plus IMU-derived events (exact set depends on the Sticky's IMU chip); pinch
+   gestures (two-finger distance).
+3. **Connectivity for apps.** Wi-Fi HTTP(S) fetches run by the OS in the background with a
+   completion event, using networks saved in Settings; a BLE message channel between
+   apps and the companion web page.
+4. **App API v3, drawing.** Circles/arcs/polygons; images (1-bit bitmaps from memory;
+   PNG/BMP/JPEG from SD reusing the OS decoders in `lib/`); SVG via nanosvg (zlib
+   license; shapes, paths, transforms, fill/stroke; rasterized by the OS to 1-bit or
+   gray); ready-made battery indicator and clock drawings.
+
+Not yet decided: exact v3 function signatures, event IDs, and how v3 is split across
+releases.
 
 ### Sticky SD card init (investigation)
 
