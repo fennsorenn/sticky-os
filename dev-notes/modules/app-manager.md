@@ -1,6 +1,6 @@
 # App manager (Settings > Apps)
 
-Status: implemented, untested on hardware (branch `feature/app-manager`). Builds and boots
+Status: implemented, untested on hardware (branches `feature/app-manager` and `feature/app-install`, merged into `dev` 2026-12-08, `1567d7b9`). Builds and boots
 with all 5 apps loaded; the Apps page and removal have not been tried on the device yet.
 Install/update from GitHub releases ("Get apps"): implemented on branch
 `feature/app-install`, untested on hardware (Get apps has not been run yet; the Wi-Fi +
