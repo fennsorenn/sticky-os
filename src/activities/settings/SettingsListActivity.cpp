@@ -10,6 +10,9 @@
 #include "SettingsActivity.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
+#ifdef SEED_APPS
+#include "seed/AppManagerActivity.h"
+#endif
 
 namespace fui = freeink::ui;
 
@@ -18,6 +21,9 @@ constexpr int16_t ICON_SIZE = 32;
 // Row icons, indexed by SettingsSection.
 constexpr const freeink::Icon* SECTION_ICONS[SETTINGS_SECTION_COUNT] = {
     &icon_settings_32, &icon_smartphone_32, &icon_book_open_32, &icon_pointer_32, &icon_library_32, &icon_wifi_32,
+#ifdef SEED_APPS
+    &icon_blocks_32,
+#endif
 };
 }  // namespace
 
@@ -87,6 +93,17 @@ void SettingsListActivity::activateIndex(const int index) {
 
 void SettingsListActivity::openSection(const SettingsSection section) {
   nav.selected = static_cast<int>(section);
+#ifdef SEED_APPS
+  if (section == SettingsSection::Apps) {
+    auto manager = makeUniqueNoThrow<AppManagerActivity>(renderer, mappedInput);
+    if (!manager) {
+      LOG_ERR("SETTINGS", "OOM: AppManagerActivity");
+      return;
+    }
+    startActivityForResult(std::move(manager), [this](const ActivityResult&) { requestUpdate(); });
+    return;
+  }
+#endif
   auto activity = makeUniqueNoThrow<SettingsActivity>(renderer, mappedInput, section);
   if (!activity) {
     LOG_ERR("SETTINGS", "OOM: SettingsActivity");
