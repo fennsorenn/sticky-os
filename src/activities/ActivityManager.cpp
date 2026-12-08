@@ -35,6 +35,7 @@
 #include "util/BmpViewerActivity.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
+#include "seed/AppSwitcher.h"
 
 static portMUX_TYPE activityManagerSpinlock = portMUX_INITIALIZER_UNLOCKED;
 
@@ -137,6 +138,10 @@ void ActivityManager::loop() {
       goHome();
       return;
     }
+#ifdef SEED_APPS
+    // Sideways along the bottom edge: the previous / next recently used app or book.
+    if (appswitch::handleGesture(*this, renderer, mappedInput, *currentActivity)) return;
+#endif
 
     // Tap-first control-center entry: a tap on the status-bar band of the
     // top-level tab screens opens it, mirroring the top-edge swipe (which some

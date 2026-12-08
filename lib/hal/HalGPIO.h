@@ -125,6 +125,10 @@ class HalGPIO {
   bool wasTouchReleased() const;
   bool isTouchTapCandidate(float& nx, float& ny, unsigned long& heldMs) const;
   bool isTouchHeldAt(float& nx, float& ny) const;
+  // Fingers on the glass now and their centroid (normalized, panel-native); 0 when none.
+  uint8_t touchContacts(float& nx, float& ny) const;
+  // One-shot 2-4 finger swipe on release: finger count and centroid start/end (normalized).
+  bool wasMultiTouchSwipe(uint8_t& fingers, float& nxs, float& nys, float& nxe, float& nye) const;
   // One-shot long-press, fired by the SDK classifier while the finger is still
   // down (stationary contact held past its threshold). Position = touch-down
   // point. Callers that act on it should suppressTouchContact() so the lift

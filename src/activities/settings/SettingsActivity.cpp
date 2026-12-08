@@ -207,7 +207,10 @@ void SettingsActivity::rebuildSettings() {
   // stock layout has one app slot (partitions_picco.csv), so it cannot update
   // itself either way.
   if (!BoardConfig::isPicco()) {
+    // seed: no online update until the fork publishes its own releases (see OtaUpdater).
+#if !defined(SEED_APPS) || defined(SEED_OTA_RELEASES_URL)
     addAction(SettingsSection::General, StrId::STR_CHECK_UPDATES, SettingAction::CheckForUpdates);
+#endif
     addAction(SettingsSection::General, StrId::STR_SD_FIRMWARE_UPDATE, SettingAction::SdFirmwareUpdate);
   }
   addAction(SettingsSection::General, StrId::STR_ABOUT, SettingAction::About);

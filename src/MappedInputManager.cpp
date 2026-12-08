@@ -317,6 +317,29 @@ bool MappedInputManager::isScreenTouchHeld(int& x, int& y) const {
   return true;
 }
 
+int MappedInputManager::screenTouchContacts(int& x, int& y) const {
+  float nx = 0.0f;
+  float ny = 0.0f;
+  const int n = gpio.touchContacts(nx, ny);
+  if (n > 0) renderer.tapToLogical(nx, ny, x, y);
+  return n;
+}
+
+MappedInputManager::SwipeDir MappedInputManager::wasMultiFingerSwipe(int& fingers, int* startX, int* startY) const {
+  uint8_t count = 0;
+  float nxs = 0.0f, nys = 0.0f, nxe = 0.0f, nye = 0.0f;
+  if (!gpio.wasMultiTouchSwipe(count, nxs, nys, nxe, nye)) return SwipeDir::None;
+  int sx = 0, sy = 0, ex = 0, ey = 0;
+  renderer.tapToLogical(nxs, nys, sx, sy);
+  renderer.tapToLogical(nxe, nye, ex, ey);
+  fingers = count;
+  if (startX) *startX = sx;
+  if (startY) *startY = sy;
+  const int dx = ex - sx, dy = ey - sy;  // the SDK already rejected short and diagonal moves
+  if (abs(dx) > abs(dy)) return dx < 0 ? SwipeDir::Left : SwipeDir::Right;
+  return dy < 0 ? SwipeDir::Up : SwipeDir::Down;
+}
+
 bool MappedInputManager::wasScreenTouchReleased() const { return gpio.wasTouchReleased(); }
 
 MappedInputManager::RowTouch MappedInputManager::rowTouch(int& row, const int top, const int rowStep,
@@ -428,6 +451,24 @@ bool MappedInputManager::wasBackGesture() const {
 bool MappedInputManager::wasTopEdgeDownSwipe() const { return wasEdgeSwipe(fui::ScreenEdge::Top); }
 
 bool MappedInputManager::wasBottomEdgeUpSwipe() const { return wasEdgeSwipe(fui::ScreenEdge::Bottom); }
+
+MappedInputManager::SwipeDir MappedInputManager::wasBottomEdgeSideSwipe(const int stripPx) const {
+  int sx = 0;
+  int sy = 0;
+  int ex = 0;
+  int ey = 0;
+  if (!decodeSwipe(sx, sy, ex, ey) || sy < renderer.getScreenHeight() - stripPx) return SwipeDir::None;
+  switch (fui::swipeDirection(sx, sy, ex, ey)) {
+    case fui::SwipeDir::Left:
+      rememberTouchHeldTime();
+      return SwipeDir::Left;
+    case fui::SwipeDir::Right:
+      rememberTouchHeldTime();
+      return SwipeDir::Right;
+    default:
+      return SwipeDir::None;
+  }
+}
 
 bool MappedInputManager::wasMenuGesture() const { return wasTopEdgeDownSwipe(); }
 

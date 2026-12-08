@@ -41,6 +41,14 @@ class HomeActivity final : public Activity {
   int coverRectY = 0;
   int coverRectW = 0;
   int coverRectH = 0;
+  // seed: the menu splits into pages when its rows do not fit (apps add rows). The last
+  // row of each page is then a page bar; tapping it or swiping left/right turns the page.
+  struct MenuPaging {
+    int perPage;  // item rows per page
+    int pages;
+  };
+  MenuPaging menuPaging(int renderedCount) const;
+  int menuPage = 0;
   std::vector<RecentBook> recentBooks;
   const HomeMenuItem initialMenuItem;
   const bool cleanInitialRefresh;
@@ -81,6 +89,9 @@ class HomeActivity final : public Activity {
   void onPluginsOpen();
 
   int getMenuItemCount() const;
+  // seed: installed apps listed after Library (list home only; the cover grid has no app slots).
+  static constexpr int kFirstAppEntry = 2;
+  int appEntryCount() const;
   bool storeCoverBuffer();    // Store frame buffer for cover image
   bool restoreCoverBuffer();  // Restore frame buffer from stored cover
   void freeCoverBuffer();     // Free the stored cover buffer
@@ -101,4 +112,5 @@ class HomeActivity final : public Activity {
   void loop() override;
   void render(RenderLock&&) override;
   bool isHomeActivity() const override { return true; }
+  bool allowsAppSwitch() const override { return true; }
 };

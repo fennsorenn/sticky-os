@@ -27,6 +27,9 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
+#ifdef SEED_APPS
+#include "seed/AppHostActivity.h"
+#endif
 
 int HomeActivity::getMenuItemCount() const {
   int count = 4;  // File Browser, Library, File transfer, Settings
@@ -36,7 +39,26 @@ int HomeActivity::getMenuItemCount() const {
   if (slotItem() != HomeMenuItem::NONE) {
     count++;
   }
-  return count;
+  return count + appEntryCount();
+}
+
+HomeActivity::MenuPaging HomeActivity::menuPaging(const int renderedCount) const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int menuTop = metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset;
+  const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - metrics.verticalSpacing;
+  const int pitch = GUI.getMenuRowHeight(renderer) + metrics.menuSpacing;
+  const int fit = std::max(2, (bottom - menuTop + metrics.menuSpacing) / std::max(1, pitch));
+  if (renderedCount <= fit) return {std::max(1, renderedCount), 1};
+  const int perPage = fit - 1;  // one row for the page bar
+  return {perPage, (renderedCount + perPage - 1) / perPage};
+}
+
+int HomeActivity::appEntryCount() const {
+#ifdef SEED_APPS
+  return coverGridUi ? 0 : seedapps::count();
+#else
+  return 0;
+#endif
 }
 
 void HomeActivity::loadRecentBooks(int maxBooks) {
@@ -275,7 +297,9 @@ void HomeActivity::onEnter() {
   }
 
   const auto base = static_cast<int>(recentBooks.size());
-  selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
+  int initialIndex = menuItemToIndex(initialMenuItem, slotItem());
+  if (initialIndex >= kFirstAppEntry) initialIndex += appEntryCount();
+  selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + initialIndex;
 
   // Trigger first update
   requestUpdate();
@@ -336,7 +360,17 @@ void HomeActivity::loop() {
       onRecentBookSelected(recentBooks[selectorIndex].path);
       return;
     }
-    const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
+    int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
+    // seed: app entries sit at menu indexes [2, 2 + apps), right after Library.
+    const int apps = appEntryCount();
+    if (menuIndex >= kFirstAppEntry && menuIndex < kFirstAppEntry + apps) {
+#ifdef SEED_APPS
+      activityManager.replaceActivity(
+          std::make_unique<AppHostActivity>(renderer, mappedInput, seedapps::get(menuIndex - kFirstAppEntry)));
+#endif
+      return;
+    }
+    if (menuIndex >= kFirstAppEntry + apps) menuIndex -= apps;
     switch (indexToMenuItem(menuIndex, slotItem())) {
       case HomeMenuItem::FILE_BROWSER:
         onFileBrowserOpen();
@@ -376,6 +410,17 @@ void HomeActivity::loop() {
   }
 
   const auto swipe = mappedInput.wasSwipe();
+  if (!coverGridUi && (swipe == MappedInputManager::SwipeDir::Left || swipe == MappedInputManager::SwipeDir::Right)) {
+    const int offset = metrics.homeContinueReadingInMenu ? 0 : static_cast<int>(recentBooks.size());
+    const MenuPaging paging = menuPaging(menuCount - offset);
+    if (paging.pages > 1) {
+      const int dir = swipe == MappedInputManager::SwipeDir::Left ? 1 : -1;
+      menuPage = (menuPage + dir + paging.pages) % paging.pages;
+      selectorIndex = offset + menuPage * paging.perPage;  // the page follows the selection
+      requestUpdate();
+    }
+    return;
+  }
   if (swipe == MappedInputManager::SwipeDir::Up) {
     selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount);
     requestUpdate();
@@ -469,11 +514,27 @@ void HomeActivity::loop() {
   // Row height from the theme, not the metrics table: RoundedRaff draws
   // font-derived rows and the touch grid must match the visuals exactly.
   const int menuRowHeight = GUI.getMenuRowHeight(renderer);
-  const auto menuTouch = mappedInput.rowTouch(menuRow, menuTop, menuRowHeight + metrics.menuSpacing, renderedMenuCount,
-                                              0, INT32_MAX, menuRowHeight);
+  const MenuPaging paging = menuPaging(renderedMenuCount);
+  const int pageStart = menuPage * paging.perPage;
+  const int pageRows = std::min(paging.perPage, renderedMenuCount - pageStart);
+  const int touchRows = paging.pages > 1 ? paging.perPage + 1 : pageRows;  // + the page bar
+  const auto menuTouch = mappedInput.rowTouch(menuRow, menuTop, menuRowHeight + metrics.menuSpacing, touchRows, 0,
+                                              INT32_MAX, menuRowHeight);
+  if (menuTouch != MappedInputManager::RowTouch::None && menuRow >= pageRows && menuRow < paging.perPage) {
+    return;  // empty rows on the last page
+  }
+  if (menuTouch != MappedInputManager::RowTouch::None && paging.pages > 1 && menuRow == paging.perPage) {
+    if (menuTouch != MappedInputManager::RowTouch::Down) {  // page bar: next page
+      menuPage = (menuPage + 1) % paging.pages;
+      selectorIndex = (metrics.homeContinueReadingInMenu ? 0 : static_cast<int>(recentBooks.size())) +
+                      menuPage * paging.perPage;
+      requestUpdate();
+    }
+    return;
+  }
   if (menuTouch != MappedInputManager::RowTouch::None) {
-    const int touchedIndex =
-        metrics.homeContinueReadingInMenu ? menuRow : menuRow + static_cast<int>(recentBooks.size());
+    const int touchedIndex = (metrics.homeContinueReadingInMenu ? menuRow : menuRow + static_cast<int>(recentBooks.size())) +
+                             pageStart;
     if (menuTouch == MappedInputManager::RowTouch::Down) {
       if (selectorIndex != touchedIndex) {
         selectorIndex = touchedIndex;
@@ -574,6 +635,12 @@ void HomeActivity::render(RenderLock&&) {
     menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
     menuIcons.insert(menuIcons.begin() + 2, hasPlugins ? Plugins : Book);
   }
+#ifdef SEED_APPS
+  for (int i = appEntryCount() - 1; i >= 0; i--) {
+    menuItems.insert(menuItems.begin() + kFirstAppEntry, seedapps::get(i)->app->name);
+    menuIcons.insert(menuIcons.begin() + kFirstAppEntry, static_cast<UIIcon>(SeedApp + i));
+  }
+#endif
 
   if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) {
     // Insert Continue Reading at the top if enabled in theme
@@ -581,15 +648,30 @@ void HomeActivity::render(RenderLock&&) {
     menuIcons.insert(menuIcons.begin(), Book);
   }
 
+  // seed: pages when the rows do not fit; the page follows a selection in the menu.
+  const int itemCount = static_cast<int>(menuItems.size());
+  const int selected = metrics.homeContinueReadingInMenu ? selectorIndex
+                                                         : selectorIndex - static_cast<int>(recentBooks.size());
+  const MenuPaging paging = menuPaging(itemCount);
+  if (selected >= 0 && selected < itemCount) menuPage = selected / paging.perPage;
+  if (menuPage >= paging.pages) menuPage = paging.pages - 1;
+  const int pageStart = menuPage * paging.perPage;
+  const int menuTop = metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset;
   GUI.drawButtonMenu(
       renderer,
-      Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset, content.width,
+      Rect{content.x, menuTop, content.width,
            pageHeight - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
                          metrics.homeMenuTopOffset + metrics.buttonHintsHeight)},
-      static_cast<int>(menuItems.size()),
-      metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - recentBooks.size(),
-      [&menuItems](int index) { return std::string(menuItems[index]); },
-      [&menuIcons](int index) { return menuIcons[index]; });
+      std::min(paging.perPage, itemCount - pageStart), selected - pageStart,
+      [&menuItems, pageStart](int index) { return std::string(menuItems[pageStart + index]); },
+      [&menuIcons, pageStart](int index) { return menuIcons[pageStart + index]; });
+  if (paging.pages > 1) {
+    const int rowHeight = GUI.getMenuRowHeight(renderer);
+    const int barY = menuTop + paging.perPage * (rowHeight + metrics.menuSpacing);
+    const std::string bar = "<   " + std::to_string(menuPage + 1) + " / " + std::to_string(paging.pages) + "   >";
+    const int textY = barY + (rowHeight - renderer.getLineHeight(UI_12_FONT_ID)) / 2;
+    renderer.drawCenteredText(UI_12_FONT_ID, textY, bar.c_str(), true);
+  }
 
   const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT), tr(STR_DIR_UP),
                                             tr(STR_DIR_DOWN));

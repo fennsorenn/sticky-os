@@ -1,3 +1,25 @@
+# Sticky OS
+
+This is the OS for the Seeed reTerminal Sticky, a fork of
+[CrossPoint Reader](https://github.com/crosspoint-reader/crosspoint-reader) (MIT
+license, see [LICENSE](LICENSE)). The reader stays built in. The fork adds
+independently built native apps, an app manager, app installs from GitHub releases,
+and a Bluetooth link to the
+[companion page](https://fennsorenn.github.io/sticky-companion/).
+
+- Build: `pio run -e sticky` (development) or `pio run -e sticky-release` (published).
+  Both need the [app SDK](https://github.com/fennsorenn/sticky-sdk) checked out next to
+  this repo as `../sdk`.
+- Updates: releases here are tagged `sticky-v<version>` and carry
+  `sticky-os-<version>.bin`. The device installs them from Settings over Wi-Fi. A new
+  version that fails in its first 20 seconds rolls back to the previous one.
+- Apps: write them with the [SDK](https://github.com/fennsorenn/sticky-sdk), which
+  includes a PC emulator.
+
+The rest of this file is upstream's README.
+
+---
+
 # CrossPoint Reader
 
 [![Fund contributors](https://img.shields.io/badge/%F0%9F%91%91_Fund_contributors-royalty.dev-BB953A?style=for-the-badge&labelColor=1a1a1a)](https://app.royalty.dev/crosspoint-reader/crosspoint-reader)

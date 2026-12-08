@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <driver/uart.h>
 #include <BlePageTurner.h>
 #include <BoardConfig.h>
 #include <Epub.h>
@@ -16,6 +17,22 @@
 #include <HalTiltSensor.h>
 #include <I18n.h>
 #include <Logging.h>
+#ifdef SEED_ELF_SPIKE
+#include "seed/ElfSpike.h"
+#endif
+#ifdef SEED_BLE
+#include "seed/BleFiles.h"
+#include "seed/SeedBle.h"
+#endif
+#ifdef SEED_OTA_RELEASES_URL
+#include "seed/OtaHealth.h"
+#endif
+#ifdef SEED_APPS
+#include "seed/AppHostActivity.h"
+#include "seed/AppSwitcher.h"
+#include "seed/AppRegistry.h"
+#include "seed/SeedLive.h"
+#endif
 #include <SPI.h>
 #include <TrustedTime.h>
 #include <VectorFontSupport.h>
@@ -132,7 +149,8 @@ constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
 constexpr uint32_t SILENT_REBOOT_TARGET_SETTINGS = 2;
 constexpr uint32_t SILENT_REBOOT_TARGET_JOIN_NETWORK = 3;
-constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_JOIN_NETWORK;
+constexpr uint32_t SILENT_REBOOT_TARGET_APPS = 4;  // seed: Settings > Apps after a change
+constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_APPS;
 constexpr uint32_t SILENT_REBOOT_LIGHT_ON = 1U << 0;
 constexpr uint32_t SILENT_REBOOT_SUPPRESS_POWER = 1U << 1;
 
@@ -199,6 +217,10 @@ void silentRestart() { silentRestartTo(SILENT_REBOOT_TARGET_HOME, "home"); }
 void silentRestartToReader() { silentRestartTo(SILENT_REBOOT_TARGET_READER, "reader"); }
 
 void silentRestartToSettings() { silentRestartTo(SILENT_REBOOT_TARGET_SETTINGS, "settings"); }
+
+#ifdef SEED_APPS
+void silentRestartToApps() { silentRestartTo(SILENT_REBOOT_TARGET_APPS, "apps"); }
+#endif
 
 void silentRestartToJoinNetwork() {
   if (deepSleepInProgress) return;
@@ -576,8 +598,62 @@ static bool holdSleepWhileUsbPowered() {
 }
 #endif
 
+#ifdef SEED_APPS
+// seed: a glance wake (timer wake of a live app) runs until its frame is shown, then sleeps again.
+static bool seedGlance = false;
+#ifdef SEED_BLE
+// Not started on timer wakes; starts with the first user input of the session.
+static bool seedBleDeferred = false;
+#endif
+
+// seed: sleep with a live app in front. Its last frame stays on the panel (no sleep
+// screen) and is saved to SD, so the wake can restore the display's differential
+// baseline and redraw with a fast refresh. The timer wakes it for the app's next tick.
+static void enterLiveSleep() {
+  HalPowerManager::Lock powerLock;
+  deepSleepInProgress = true;
+  const seedapps::LoadedApp* app = seedapps::current();
+  LOG_INF("SLP", "live sleep with '%s'", app->app->name);
+  if (!seedGlance) trustedtime::note();
+  {
+    RenderLock lock;  // also waits out a frame being drawn
+    seedapps::silence();
+    seedapps::saveAll();
+    // The sleeping frame: the app's calm version (api asleep) and the lock mark, as the panel
+    // looks awake but needs Action. Glance frames are drawn that way already.
+    if (!seedGlance) {
+      seedapps::setLockOverlay(true);
+      seedapps::drawFrame(renderer);
+      renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    }
+    HalFile file;
+    if (Storage.openFileForWrite("SLP", seedlive::kFrameFile, file)) {
+      file.write(renderer.getFrameBuffer(), renderer.getBufferSize());
+      file.close();
+    }
+  }
+  bleturner::beforeSleep(2000);
+  if (WiFi.getMode() != WIFI_MODE_NULL) {
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+  }
+  seedlive::prepareSleep(app->slot, seedapps::tickDueMs(), seedapps::nextAlarm());
+  halTiltSensor.deepSleep();
+  display.deepSleep();
+  Storage.prepareForDeepSleep();
+  powerManager.startDeepSleep(gpio);
+}
+#endif
+
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
+#ifdef SEED_OTA_RELEASES_URL
+  otahealth::confirm("sleep");  // reaching sleep is a healthy run; unconfirmed, the next boot rolls back
+#endif
+#ifdef SEED_APPS
+  appswitch::rememberFront(activityManager.isReaderActivity());  // the next boot reopens it
+  if (seedapps::liveInFront()) enterLiveSleep();  // does not return
+#endif
   HalPowerManager::Lock powerLock;  // Ensure we are at normal CPU frequency for sleep preparation
   APP_STATE.lastSleepFromReader = activityManager.isReaderActivity();
 
@@ -588,6 +664,13 @@ void enterDeepSleep(bool fromTimeout = false) {
   // Sleep may end in a power-off (battery death, latch); persist the clock
   // floor now so a later cold boot resumes from it.
   trustedtime::note();
+
+#ifdef SEED_APPS
+  {
+    RenderLock lock;  // keeps on_save from overlapping an app's on_draw
+    seedapps::saveAll();
+  }
+#endif
 
   // Stop Bluetooth before plugin delivery can start WiFi; a timeout defers delivery.
   deepSleepInProgress = true;
@@ -633,10 +716,39 @@ void enterDeepSleep(bool fromTimeout = false) {
   halTiltSensor.deepSleep();
   display.deepSleep();
   Storage.prepareForDeepSleep();
+#ifdef SEED_APPS
+  seedlive::prepareSleep(-1, 0, seedapps::nextAlarm());  // wakes for the next app alarm
+#endif
   LOG_DBG("MAIN", "Entering deep sleep");
 
   powerManager.startDeepSleep(gpio, wakeOnHeldButton);
 }
+
+#if defined(CROSSPOINT_SERIAL_TEST_HOOKS) && FREEINK_DEVICE_STICKY
+// Waits up to ms for a "CMD:WAKE" line from the CH343 bridge. That is UART0, where the
+// Sticky's logs go (ROM printf); logSerial is native USB CDC, unconnected on this board.
+static bool seedSerialWakeRequested(const unsigned long ms) {
+  const bool installed = uart_is_driver_installed(UART_NUM_0);
+  if (!installed && uart_driver_install(UART_NUM_0, 256, 0, 0, nullptr, 0) != ESP_OK) return false;
+  char line[16];
+  size_t n = 0;
+  bool wake = false;
+  const unsigned long start = millis();
+  while (!wake && millis() - start < ms) {
+    uint8_t c;
+    if (uart_read_bytes(UART_NUM_0, &c, 1, pdMS_TO_TICKS(20)) != 1) continue;
+    if (c == '\n' || c == '\r') {
+      line[n] = '\0';
+      wake = strcmp(line, "CMD:WAKE") == 0;
+      n = 0;
+    } else if (n < sizeof line - 1) {
+      line[n++] = static_cast<char>(c);
+    }
+  }
+  if (!installed) uart_driver_delete(UART_NUM_0);
+  return wake;
+}
+#endif
 
 void setupDisplayAndFonts(bool seamless = false) {
 #if !FREEINK_MCU_C3
@@ -758,6 +870,21 @@ void setup() {
   LOG_INF("MAIN", "Device: %s", BoardConfig::ACTIVE.name);
 #endif
 
+#ifdef SEED_ELF_SPIKE
+  seedElfSpikeRun();
+#endif
+#ifdef SEED_BLE
+#ifdef SEED_APPS
+  // A timer wake (live redraw, alarm) usually ends in sleep again within seconds: no radio.
+  seedBleDeferred = seedlive::wakeKind() == seedlive::Wake::Glance || seedlive::wakeKind() == seedlive::Wake::Timer;
+  if (!seedBleDeferred)
+#endif
+  {
+    blefiles::begin(renderer, mappedInputManager);
+    seedBleStart();
+  }
+#endif
+
   // SD Card Initialization
   // We need 6 open files concurrently when parsing a new chapter
   if (!Storage.begin()) {
@@ -822,8 +949,19 @@ void setup() {
       // Picco: plugging in USB pulses the wake line; power on, as stock does.
       if (!wakeHoldVerified && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP &&
           !(FREEINK_DEVICE_PICCO && gpio.isUsbConnected())) {
+#if defined(CROSSPOINT_SERIAL_TEST_HOOKS) && FREEINK_DEVICE_STICKY
+        // A USB reset reads as this boot when the charger is idle (full battery): the Sticky
+        // infers USB from charging. devtools/wake.py's CMD:WAKE keeps it awake here too.
+        if (seedSerialWakeRequested(1500)) {
+          LOG_INF("MAIN", "CMD:WAKE over serial, staying awake");
+          break;
+        }
+#endif
         LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
         Storage.prepareForDeepSleep();
+#ifdef SEED_APPS
+        seedlive::rearmFromRecord();
+#endif
         powerManager.startDeepSleep(gpio);
       }
       if (!eegoWakeHeld && SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP) {
@@ -846,7 +984,18 @@ void setup() {
       // the device in a USB-replug boot loop (or sleep right after a flash).
       break;
 #else
+#if defined(CROSSPOINT_SERIAL_TEST_HOOKS) && FREEINK_DEVICE_STICKY
+      // seed dev builds: a reset over USB (RTS -> EN) looks like this boot. devtools/wake.py
+      // sends CMD:WAKE right after the reset; it boots on instead of sleeping.
+      if (seedSerialWakeRequested(1500)) {
+        LOG_INF("MAIN", "CMD:WAKE over serial, staying awake");
+        break;
+      }
+#endif
       Storage.prepareForDeepSleep();
+#ifdef SEED_APPS
+      seedlive::rearmFromRecord();
+#endif
       powerManager.startDeepSleep(gpio);
       break;
 #endif
@@ -885,13 +1034,64 @@ void setup() {
   // retained frame and input dispatches against a visible UI.
   // Only a verified deep-sleep wake may use the one-shot persisted flag.
   // Otherwise a stale flag could suppress the splash on a cold boot.
-  const BootResume resume = isSilentReboot         ? BootResume::Silent
-                            : isPersistedSleepWake ? BootResume::SplashlessWake
-                                                   : BootResume::Splash;
+#ifdef SEED_APPS
+  // seed: wakes into a live app or for an alarm skip the splash; the panel still shows the
+  // app's frame (or the sleep screen) until the app draws.
+  const seedlive::Wake seedWake = isSilentReboot ? seedlive::Wake::None : seedlive::wakeKind();
+#endif
+  const BootResume resume = isSilentReboot ? BootResume::Silent
+                            : (isPersistedSleepWake
+#ifdef SEED_APPS
+                               || seedWake != seedlive::Wake::None
+#endif
+                               )
+                                ? BootResume::SplashlessWake
+                                : BootResume::Splash;
   bool allowFastInitialReaderRefresh = false;
   bool needsWakeRefresh = false;
 
   setupDisplayAndFonts(resume != BootResume::Splash);
+
+#ifdef SEED_APPS
+  // After settings (UI language) and fonts; before the first activity, so Home lists the apps.
+  seedapps::loadAll(renderer);
+  const seedapps::LoadedApp* seedRouteApp = nullptr;
+  int seedLastSlot = -1;
+  const appswitch::Front seedLastFront = appswitch::lastFront(&seedLastSlot);
+  int64_t seedRouteTick = 0;
+  bool seedBaseline = false;
+  if (seedWake == seedlive::Wake::Glance || seedWake == seedlive::Wake::Action) {
+    seedRouteApp = seedapps::bySlot(seedlive::liveSlot());
+    seedRouteTick = seedlive::liveTickDueMs();
+    seedGlance = seedWake == seedlive::Wake::Glance;
+  }
+  seedapps::setLockOverlay(seedGlance);
+  // An alarm about to ring (the timer woke us a little early) opens its app; the loop fires it.
+  const seedapps::LoadedApp* alarmApp = nullptr;
+  const uint32_t alarmAt = seedapps::nextAlarm(&alarmApp);
+  const uint32_t nowSec = static_cast<uint32_t>(time(nullptr));
+  if (seedWake != seedlive::Wake::None && alarmApp && alarmAt <= nowSec + 15) {
+    seedRouteApp = alarmApp;
+    seedGlance = false;
+  }
+  if (seedWake == seedlive::Wake::Timer && !seedRouteApp) {
+    LOG_INF("MAIN", "timer wake with nothing due, sleeping");
+    display.deepSleep();
+    Storage.prepareForDeepSleep();
+    seedlive::prepareSleep(-1, 0, alarmAt);
+    powerManager.startDeepSleep(gpio);
+  }
+  if (seedRouteApp && (seedWake == seedlive::Wake::Glance || seedWake == seedlive::Wake::Action)) {
+    // Put the frame on the panel back into the display's RAM as the differential baseline.
+    HalFile file;
+    if (Storage.openFileForRead("SLP", seedlive::kFrameFile, file)) {
+      seedBaseline = file.read(renderer.getFrameBuffer(), renderer.getBufferSize()) ==
+                     static_cast<int>(renderer.getBufferSize());
+      file.close();
+      if (seedBaseline) renderer.cleanupGrayscaleWithFrameBuffer();
+    }
+  }
+#endif
 
   switch (resume) {
     case BootResume::Silent:
@@ -899,6 +1099,9 @@ void setup() {
       // panel keeps showing the pre-reboot popup until that first paint lands.
       break;
     case BootResume::SplashlessWake:
+#ifdef SEED_APPS
+      if (seedWake != seedlive::Wake::None) break;  // routed below; APP_STATE untouched
+#endif
       // One-shot flag: re-arm the splash for the next ordinary boot. Save
       // before any painting so a hang in the blocking paint path can't strand
       // us in a splashless-with-no-frame loop on the next boot.
@@ -932,7 +1135,14 @@ void setup() {
   } else if (rebootedFromPanic) {
     // If we rebooted from a panic, go to crash report screen to show the panic info
     activityManager.goToCrashReport();
-  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_READER &&
+  }
+#ifdef SEED_APPS
+  else if (seedRouteApp) {
+    activityManager.replaceActivity(std::make_unique<AppHostActivity>(renderer, mappedInputManager, seedRouteApp,
+                                                                      seedRouteTick, seedBaseline));
+  }
+#endif
+  else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_READER &&
              !APP_STATE.openEpubPath.empty()) {
     activityManager.goToReader(APP_STATE.openEpubPath);
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_JOIN_NETWORK) {
@@ -942,12 +1152,29 @@ void setup() {
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_SETTINGS) {
     // Back out of the WiFi rows and the user is where they left off, not on Home.
     activityManager.goToSettings(SettingsSection::Network);
-  } else if (resume == BootResume::Silent) {
+  }
+#ifdef SEED_APPS
+  else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_APPS) {
+    activityManager.goToSettings(SettingsSection::Apps);
+  }
+#endif
+  else if (resume == BootResume::Silent) {
     // target == home (or reader with no open book): land on home — don't fall
     // through to the sleep-wake "resume reader" logic, which fires on stale
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome();
-  } else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
+  }
+#ifdef SEED_APPS
+  // seed: back to what was in front at the last sleep (Back held: Home, as for the reader).
+  else if (seedLastFront == appswitch::Front::App &&
+           !mappedInputManager.isPressed(MappedInputManager::Button::Back)) {
+    activityManager.replaceActivity(
+        std::make_unique<AppHostActivity>(renderer, mappedInputManager, seedapps::bySlot(seedLastSlot)));
+  } else if (seedLastFront == appswitch::Front::Home) {
+    activityManager.goHome(HomeMenuItem::NONE, needsWakeRefresh);
+  }
+#endif
+  else if (APP_STATE.openEpubPath.empty() || !APP_STATE.lastSleepFromReader ||
              mappedInputManager.isPressed(MappedInputManager::Button::Back) || APP_STATE.readerActivityLoadCount > 0) {
     // Boot to home screen if no book is open, last sleep was not from reader, back button is held, or reader activity
     // crashed (indicated by readerActivityLoadCount > 0)
@@ -993,6 +1220,9 @@ void loop() {
   const unsigned long loopStartTime = millis();
   static unsigned long lastMemPrint = 0;
 
+#ifdef SEED_OTA_RELEASES_URL
+  otahealth::tick();
+#endif
   gpio.setSharedConfirmPowerShortPressEmitsPower(SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP);
   mappedInputManager.update();
 
@@ -1142,8 +1372,53 @@ void loop() {
   const bool userInput = gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity() ||
                          halTiltSensor.hadActivity() || remoteActed;
   if (userInput) lastInputTime = millis();
+#ifdef SEED_APPS
+  seedapps::service();
+  {
+    // App alarms: open the owner and let it ring.
+    static unsigned long lastAlarmCheck = 0;
+    if (millis() - lastAlarmCheck >= 250) {
+      lastAlarmCheck = millis();
+      const seedapps::LoadedApp* owner = seedapps::fireDueAlarms(static_cast<uint32_t>(time(nullptr)));
+      if (owner && seedapps::current() != owner) {
+        LOG_INF("MAIN", "alarm: opening '%s'", owner->app->name);
+        activityManager.replaceActivity(std::make_unique<AppHostActivity>(renderer, mappedInputManager, owner));
+      }
+      if (owner) {
+        seedGlance = false;
+        seedapps::setLockOverlay(false);
+      }
+    }
+  }
+  if (userInput && seedGlance) {
+    seedGlance = false;
+    seedapps::setLockOverlay(false);
+    if (seedapps::current()) seedapps::requestRedrawFromHost();  // redraw without the lock
+  }
+#ifdef SEED_BLE
+  if (seedBleDeferred && !seedGlance && userInput) {
+    seedBleDeferred = false;
+    blefiles::begin(renderer, mappedInputManager);
+    seedBleStart();
+  }
+#endif
+  if (seedGlance) {
+    // Back to sleep once the live app has shown its frame and has nothing due soon.
+    const int64_t due = seedapps::tickDueMs();
+    const bool tickSoon = due && due - seedapps::wallMs() < 4000;
+    if ((AppHostActivity::framesShown > 0 && !AppHostActivity::busy && !tickSoon && !seedapps::keepAwake()) ||
+        millis() > 30000) {
+      enterDeepSleep();
+    }
+  }
+#endif
   idleDisplayWhileAwake();
-  if (userInput || activityManager.preventAutoSleep()) {
+#ifdef SEED_BLE
+  const bool seedBleBusy = seedBleConnected();  // a connected phone keeps the device awake
+#else
+  constexpr bool seedBleBusy = false;
+#endif
+  if (userInput || activityManager.preventAutoSleep() || seedBleBusy) {
     lastActivityTime = millis();         // Reset inactivity timer
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
   }
@@ -1195,6 +1470,13 @@ void loop() {
   const unsigned long sleepTimeoutMs = 0;
 #else
   const unsigned long sleepTimeoutMs = SETTINGS.getSleepTimeoutMs();
+#endif
+#ifdef SEED_APPS
+  // A live app sleeps after a minute without input: the panel keeps showing it.
+  if (seedapps::liveInFront() && !seedapps::keepAwake() && !seedBleBusy && millis() - lastActivityTime >= 60000) {
+    enterDeepSleep(true);
+    return;
+  }
 #endif
   if (sleepTimeoutMs > 0 && millis() - lastActivityTime >= sleepTimeoutMs) {
     LOG_DBG("SLP", "Auto-sleep triggered after %lu ms of inactivity", sleepTimeoutMs);
@@ -1260,6 +1542,9 @@ void loop() {
     activityManager.requestUpdate();
   }
 
+#ifdef SEED_BLE
+  blefiles::loop();  // before the activities, so a transfer's progress screen is pushed this pass
+#endif
   const unsigned long activityStartTime = millis();
   activityManager.loop();
   const unsigned long activityDuration = millis() - activityStartTime;

@@ -25,6 +25,7 @@ class HalTiltSensor {
   bool _hadActivity = false;       // Non-consuming flag for sleep timer
   bool _inTilt = false;            // Currently tilted past threshold
   bool _isAwake = false;           // Tracks power state
+  bool _appHold = false;           // seed: an app wants the sensor on (setAppHold)
   unsigned long _initMs = 0;       // Timestamp of sensor init
   unsigned long _lastTiltMs = 0;   // Debounce / cooldown
   unsigned long _wakeMs = 0;       // Timestamp of last wake() for stabilization
@@ -52,6 +53,12 @@ class HalTiltSensor {
 
   // True if an IMU is present on this device
   bool isAvailable() const { return _available; }
+
+  // seed: keeps the sensor on for an app (shake, acceleration) even with tilt page
+  // turning off; false lets update() put it back to sleep.
+  void setAppHold(bool hold);
+  // seed: acceleration in g, sensor axes; false while the sensor is off.
+  bool readAccel(float& ax, float& ay, float& az) const;
 
   // Poll the accelerometer and update tilt gesture state.
   void update(const uint8_t mode, const uint8_t orientation, const bool inReader);

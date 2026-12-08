@@ -19,7 +19,20 @@
 #include "FirmwareFlasher.h"
 
 namespace {
+// seed: a fork must not update itself to upstream CrossPoint. SEED_OTA_RELEASES_URL
+// names the fork's own GitHub "latest release" API URL; without it the menu entry is hidden.
+#ifdef SEED_OTA_RELEASES_URL
+constexpr char latestReleaseUrl[] = SEED_OTA_RELEASES_URL;
+#else
 constexpr char latestReleaseUrl[] = "https://api.github.com/repos/crosspoint-reader/crosspoint-reader/releases/latest";
+#endif
+
+// The version numbers after a prefix such as "v" or "sticky-v".
+const char* versionDigits(const char* version) {
+  while (*version && (*version < '0' || *version > '9')) version++;
+  return version;
+}
+
 }  // namespace
 
 OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
@@ -54,7 +67,12 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
       releaseParser.feed(reinterpret_cast<const char*>(data + offset), 1);
       offset++;
       if (releaseParser.foundTag()) {
+#ifdef SEED_OTA_RELEASES_URL
+        // seed: tag sticky-v1.2.3, asset sticky-os-1.2.3.bin
+        snprintf(assetName, sizeof(assetName), "sticky-os-%s.bin", versionDigits(releaseParser.getTagName()));
+#else
         snprintf(assetName, sizeof(assetName), "crosspoint-%s%s.bin", releaseParser.getTagName(), assetSuffix);
+#endif
         releaseParser.setFirmwareAssetName(assetName);
         assetNameSet = true;
       }
@@ -96,14 +114,14 @@ bool OtaUpdater::isUpdateNewer() const {
     return false;
   }
 
-  int currentMajor, currentMinor, currentPatch;
-  int latestMajor, latestMinor, latestPatch;
+  int currentMajor = 0, currentMinor = 0, currentPatch = 0;
+  int latestMajor = 0, latestMinor = 0, latestPatch = 0;
 
   const auto currentVersion = CROSSPOINT_VERSION;
 
   // semantic version check (only match on 3 segments)
-  sscanf(latestVersion.c_str(), "%d.%d.%d", &latestMajor, &latestMinor, &latestPatch);
-  sscanf(currentVersion, "%d.%d.%d", &currentMajor, &currentMinor, &currentPatch);
+  sscanf(versionDigits(latestVersion.c_str()), "%d.%d.%d", &latestMajor, &latestMinor, &latestPatch);
+  sscanf(versionDigits(currentVersion), "%d.%d.%d", &currentMajor, &currentMinor, &currentPatch);
 
   /*
    * Compare major versions.

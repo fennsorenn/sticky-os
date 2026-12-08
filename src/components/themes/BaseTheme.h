@@ -147,7 +147,9 @@ enum UIIcon {
   Hotspot,
   Bookmark,
   Usb,
-  Blocks
+  Blocks,
+  // seed: SeedApp + i is loaded app i's own Home icon (seedapps::homeIcon), Blocks if it has none
+  SeedApp = 64
 };
 
 // Default theme implementation (Classic Theme)

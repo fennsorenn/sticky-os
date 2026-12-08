@@ -244,6 +244,30 @@ bool HalGPIO::isTouchHeldAt(float& nx, float& ny) const {
   return inputMgr.isTouchHeldAt(nx, ny);
 }
 
+uint8_t HalGPIO::touchContacts(float& nx, float& ny) const {
+  if (!inputMgr.supportsMultiTouch()) return 0;
+  const InputManager::TouchSnapshot snap = inputMgr.getTouchSnapshot();
+  if (snap.count == 0) return 0;
+  // Same scaling as InputManager::normalizeTouchPoint (private there).
+  const auto& t = BoardConfig::ACTIVE.touch;
+  const float w = t.rawMaxX > t.rawMinX ? static_cast<float>(t.rawMaxX - t.rawMinX) : 1.0f;
+  const float h = t.rawMaxY > t.rawMinY ? static_cast<float>(t.rawMaxY - t.rawMinY) : 1.0f;
+  float sx = 0.0f;
+  float sy = 0.0f;
+  for (uint8_t i = 0; i < snap.count; i++) {
+    sx += snap.points[i].point.x;
+    sy += snap.points[i].point.y;
+  }
+  nx = sx / snap.count / w;
+  ny = sy / snap.count / h;
+  return snap.reportedCount;
+}
+
+bool HalGPIO::wasMultiTouchSwipe(uint8_t& fingers, float& nxs, float& nys, float& nxe, float& nye) const {
+  unsigned long durationMs = 0;
+  return inputMgr.wasMultiTouchSwipe(fingers, nxs, nys, nxe, nye, durationMs);
+}
+
 bool HalGPIO::wasTouchLongPress(float& nx, float& ny) const { return inputMgr.wasTouchLongPress(nx, ny); }
 
 void HalGPIO::suppressTouchContact() { inputMgr.suppressTouchContact(); }

@@ -67,16 +67,32 @@ bool HalTiltSensor::deepSleep() {
   return true;
 }
 
+void HalTiltSensor::setAppHold(const bool hold) {
+  _appHold = hold;
+  if (hold && _available && !_isAwake) _isAwake = wake();  // readable right away
+}
+
+bool HalTiltSensor::readAccel(float& ax, float& ay, float& az) const {
+  if (!_isAwake) return false;
+  Imu::Sample sample;
+  if (!_sdkImu.read(sample)) return false;
+  ax = sample.ax;
+  ay = sample.ay;
+  az = sample.az;
+  return true;
+}
+
 void HalTiltSensor::update(const uint8_t mode, const uint8_t orientation, const bool inReader) {
   if (!_available) {
     return;
   }
 
-  // State machine: wake up or sleep based on the enabled flag
-  if ((mode != CrossPointTiltPageTurn::TILT_OFF) && !_isAwake) {
+  // State machine: wake up or sleep based on the enabled flag (or an app's hold)
+  const bool wanted = mode != CrossPointTiltPageTurn::TILT_OFF || _appHold;
+  if (wanted && !_isAwake) {
     _isAwake = wake();
     return;
-  } else if ((mode == CrossPointTiltPageTurn::TILT_OFF) && _isAwake) {
+  } else if (!wanted && _isAwake) {
     _isAwake = !deepSleep();
     return;
   }
