@@ -48,3 +48,16 @@ the OTA URL, so the first OTA-capable build must be flashed over USB.
   - `otahealth::confirm("sleep")` at the top of `enterDeepSleep()`: needed because each
     deep-sleep wake is a reboot, so an unconfirmed image would otherwise roll back.
 - An image that crashes or resets before either point rolls back to the previous one.
+
+## Publishing a release
+
+1. Bump `[sticky] version` in `platformio.ini` on a feature branch; merge it into `dev`.
+2. Open a PR `dev` -> `main` on github.com/fennsorenn/sticky-os and merge it.
+3. On the updated `main`: `git tag -a sticky-v<version> -m "Sticky OS <version>"` and
+   `git push origin sticky-v<version>` (push only that tag, never upstream's).
+4. `pio run -e sticky-release`, copy `.pio/build/sticky-release/firmware.bin` to
+   `sticky-os-<version>.bin`, and check it: `strings` must show no `/home/` paths and
+   `CrossPoint version: sticky-v<version>`.
+5. `gh release create sticky-v<version> -R fennsorenn/sticky-os sticky-os-<version>.bin`
+   with short notes and the file's sha256. "Latest" must not be a pre-release: the
+   updater asks for `releases/latest`.
