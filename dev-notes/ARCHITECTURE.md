@@ -45,21 +45,18 @@ build time.
 | Settings > Apps (`AppManagerActivity`) | implemented, untested on hardware | Branch `feature/app-manager`, merged into `dev` 2026-12-08 (`1567d7b9`). Under `SEED_APPS`. Lists installed slots (icon, name, slot, size; failed loads as "Could not be loaded") and removes an app, optionally with its data; then silently restarts into Settings > Apps. First row "Get apps" opens the app store (next row). See [modules/app-manager.md](modules/app-manager.md). |
 | App install/update from GitHub releases ("Get apps") | implemented, untested on hardware | Branch `feature/app-install` (on `feature/app-manager`), merged into `dev` 2026-12-08 (`1567d7b9`). `AppStoreActivity` (a `CatalogActivity`) reads `registry.json` (`SEED_APP_REGISTRY_URL`, companion Pages), fetches each app repo's latest-release `manifest.json`, downloads the ELF for the UI language, checks sha256 (no signature) and writes it into the matched or a free slot. App repos and the release workflow live outside this repo (`fennsorenn/sticky-sdk`, `fennsorenn/sticky-app-*`). See [modules/app-manager.md](modules/app-manager.md). |
 | Sticky SD card init | WIP (investigation) | See below. |
-| OTA updates from the public OS repo | planned (1) | See Roadmap. |
+| OTA updates from the public OS repo | implemented, untested on hardware | Roadmap item 1. Public repo `github.com/fennsorenn/sticky-os`; own version `sticky-v<version>` (`[sticky] version`), release env `sticky-release`. `SEED_OTA_RELEASES_URL` enables CrossPoint's `OtaUpdater` + Settings entry; `src/seed/OtaHealth.cpp` delays marking a new image valid (rollback). See [modules/ota-updates.md](modules/ota-updates.md). |
 | App API v3: hardware | planned (2) | See Roadmap. |
 | App connectivity (HTTP fetch, BLE channel) | planned (3) | See Roadmap. |
 | App API v3: drawing | planned (4) | See Roadmap. |
 
-## Roadmap (planned, in this order)
+## Roadmap (in this order)
 
 Every API addition also needs the SDK's PC emulator updated (`../sdk/emu`, branch
 `feature/emulator`).
 
-1. **Public OS repo + OTA updates.** Publish this fork as `github.com/fennsorenn/sticky-os`.
-   Point the existing CrossPoint `OtaUpdater` (`src/network/OtaUpdater.cpp`, gated by
-   `SEED_OTA_RELEASES_URL`, hidden on the Sticky today) at that repo's latest release.
-   Rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`) is already on in `sdkconfig.sticky`.
-   First because once OTA works, anything unfinished can ship after the device is given away.
+1. **Public OS repo + OTA updates.** Implemented, untested on hardware; first release
+   `sticky-v1.0.0` published 2026-12-08. See [modules/ota-updates.md](modules/ota-updates.md).
 2. **App API v3, hardware.** New functions appended to `sticky_api_t`, so v2 apps keep
    working: 4-level gray (the FreeInk Sticky driver supports Absolute grayscale mode);
    quick partial-refresh regions; battery level and charging state; finer accelerometer
